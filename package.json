@@ -10,6 +10,7 @@
     "start": "node src/index.js",
     "test": "node --test --test-timeout=60000 \"test/*.test.js\"",
     "backup": "scripts/backup.sh",
+    "demo": "node scripts/demo.js",
     "api-doc": "node scripts/api-doc.js",
     "whatsapp-template": "node scripts/whatsapp-template.js"
   },

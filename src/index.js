@@ -3,6 +3,7 @@ import { loadConfig } from './config.js';
 import { createDatabase, migrate } from './infra/pg.js';
 import { makeServices } from './services.js';
 import { createApp } from './app.js';
+import { makeDemo } from './modules/demo.js';
 import { seedIfEmpty } from './seed.js';
 
 const config = loadConfig();
@@ -11,7 +12,10 @@ const config = loadConfig();
 async function lead() {
   await createDatabase(config.databaseUrl);
   const s = makeServices(config);
-  await migrate(s.db); await seedIfEmpty(s); await s.close();
+  await migrate(s.db); await seedIfEmpty(s);
+  // for hosts without a command line: DEMO_DATA=add (with DEMO_AT) or DEMO_DATA=remove; without it nothing happens
+  if (['add', 'remove'].includes(process.env.DEMO_DATA)) await makeDemo(s)[process.env.DEMO_DATA](process.env.DEMO_AT).then(console.log, (e) => console.error('Demo data:', e.message));
+  await s.close();
   let stopping = false, crashes = 0;
   const start = () => { cluster.fork(); };
   cluster.on('exit', (w, code) => {
