@@ -1,0 +1,30 @@
+import { check } from '../lib/check.js';
+import { bad } from '../lib/errors.js';
+
+/** Settings of the whole platform. A setting added in a later version starts with the value from here. Money is in rupees. */
+export const defaultSettings = {
+  appName: 'Jhatpat', open: true, closedMessage: 'We are closed right now. Please come back a little later.', supportPhone: '', upiId: '',
+  maxKm: 8, deliveryBase: 25, deliveryBaseKm: 3, deliveryPerKm: 8, freeDeliveryAbove: 0, platformFee: 6, foodGst: 5, feeGst: 18,
+  commissionBps: 1800, commissionGst: 18, riderBase: 25, riderPerKm: 7, riderCashLimit: 2000, acceptMinutes: 6, payments: ['cash'], areas: [],
+};
+/** What the apps may know. Commission and rider pay stay in the office. */
+export const publicSettings = ({ appName, open, closedMessage, supportPhone, maxKm, payments, areas, acceptMinutes }) => ({ appName, open, closedMessage, supportPhone, maxKm, payments, areas, acceptMinutes });
+
+export const coord = (v, what, most) => (typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= most ? v : bad(`${what} is not right`));
+export const spot = (b) => ({ lat: coord(b.lat, 'The place on the map', 90), lng: coord(b.lng, 'The place on the map', 180) });
+export const upi = (v) => { const s = check.text(v, 'UPI ID', { max: 80 }); return s === '' || /^[\w.-]{2,}@[a-zA-Z][a-zA-Z0-9]+$/.test(s) ? s : bad('That UPI ID does not look right'); };
+
+export function readSettings(b) {
+  const n = (k, name, max, min = 0) => check.int(b[k], name, { min, max });
+  const payments = ['cash', 'upi_on_delivery'].filter((p) => (b.payments ?? []).includes(p)), upiId = upi(b.upiId);
+  if (!payments.length) bad('Keep at least one way to pay');
+  if (payments.includes('upi_on_delivery') && !upiId) bad('Add your UPI ID first, or switch UPI on delivery off');
+  if (!Array.isArray(b.areas) || !b.areas.length || b.areas.length > 200) bad('Add at least one area you deliver in');
+  const areas = b.areas.map((a) => ({ name: check.text(a?.name, 'the name of the area', { min: 1, max: 60 }), ...spot(a) }));
+  return {
+    appName: check.text(b.appName, 'a name', { min: 1, max: 30 }), open: b.open !== false, closedMessage: check.text(b.closedMessage, 'Closed message', { max: 120 }), supportPhone: check.text(b.supportPhone, 'Support phone', { max: 15 }), upiId,
+    maxKm: n('maxKm', 'Delivery distance', 30, 1), deliveryBase: n('deliveryBase', 'Delivery fee', 500), deliveryBaseKm: n('deliveryBaseKm', 'Kilometres in the fee', 30), deliveryPerKm: n('deliveryPerKm', 'Fee per km', 100), freeDeliveryAbove: n('freeDeliveryAbove', 'Free delivery limit', 100000),
+    platformFee: n('platformFee', 'Platform fee', 200), foodGst: n('foodGst', 'GST on food', 28), feeGst: n('feeGst', 'GST on fees', 28), commissionBps: n('commissionBps', 'Commission', 5000), commissionGst: n('commissionGst', 'GST on commission', 28),
+    riderBase: n('riderBase', 'Rider pay', 500), riderPerKm: n('riderPerKm', 'Rider pay per km', 100), riderCashLimit: n('riderCashLimit', 'Cash limit', 100000), acceptMinutes: n('acceptMinutes', 'Time to accept', 30, 2), payments, areas,
+  };
+}
