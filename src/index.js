@@ -1,3 +1,4 @@
+import cluster from 'node:cluster';
 import { loadConfig } from './config.js';
 import { createDatabase, migrate } from './infra/pg.js';
 import { makeServices } from './services.js';
@@ -5,13 +6,35 @@ import { createApp } from './app.js';
 import { seedIfEmpty } from './seed.js';
 
 const config = loadConfig();
-await createDatabase(config.databaseUrl);
-const s = makeServices(config);
-await migrate(s.db);
-await seedIfEmpty(s);
-const { app } = await createApp(s);
-await app.listen({ port: config.port, host: config.host });
-const at = `http://localhost:${config.port}`;
-console.log(`Customer    ${at}/\nRestaurant  ${at}/restaurant/\nRider       ${at}/rider/\nAdmin       ${at}/admin/   (login is in server/.env)`);
-if (config.otpMode === 'dev') console.log('OTP_MODE=dev: login codes are shown on screen. Never use this in production.');
-for (const sig of ['SIGINT', 'SIGTERM']) process.once(sig, async () => { setTimeout(() => process.exit(1), 8000).unref(); await app.close(); await s.close(); process.exit(0); });
+
+/** The first process prepares the database and keeps the others alive. No login or order lives in memory, so any process, or any server, can answer any request. */
+async function lead() {
+  await createDatabase(config.databaseUrl);
+  const s = makeServices(config);
+  await migrate(s.db); await seedIfEmpty(s); await s.close();
+  let stopping = false, crashes = 0;
+  const start = () => { cluster.fork(); };
+  cluster.on('exit', (w, code) => {
+    if (stopping) { if (!Object.keys(cluster.workers).length) process.exit(0); return; }
+    crashes++; setTimeout(() => { crashes = Math.max(0, crashes - 1); }, 60_000).unref();
+    const wait = Math.min(30_000, 500 * 2 ** Math.min(crashes, 6));
+    console.error(`Process ${w.process.pid} stopped (${code}). A new one starts in ${wait} ms.`); setTimeout(start, wait);
+  });
+  for (let i = 0; i < config.workers; i++) start();
+  for (const sig of ['SIGINT', 'SIGTERM']) process.once(sig, () => { stopping = true; for (const w of Object.values(cluster.workers)) w.kill('SIGTERM'); setTimeout(() => process.exit(0), 10_000).unref(); });
+  const at = `http://localhost:${config.port}`;
+  console.log(`Customer    ${at}/\nPartner     ${at}/partner/   (restaurants and riders)\nAdmin       ${at}/admin/   (login is in server/.env)\n${config.workers} process(es)`);
+  if (config.otpMode === 'dev') console.log('OTP_MODE=dev: login codes are shown on screen. Never use this in production.');
+}
+
+async function work() {
+  const s = makeServices(config), { app } = await createApp(s);
+  await app.listen({ port: config.port, host: config.host, backlog: 2048 });
+  let closing = false;
+  const close = async (code) => { if (closing) return; closing = true; setTimeout(() => process.exit(code), 8000).unref(); await app.close().catch(() => {}); await s.close().catch(() => {}); process.exit(code); };
+  process.on('SIGTERM', () => close(0)); process.on('SIGINT', () => close(0));
+  // a forgotten promise is written down and life goes on; after a real crash this process is replaced by a fresh one
+  process.on('unhandledRejection', (e) => { console.error('Unhandled:', e); s.errors.add('server', e?.message ?? e, e?.stack, config.version); });
+  process.on('uncaughtException', async (e) => { console.error('Crash:', e); await Promise.race([s.errors.add('server', e.message, e.stack, config.version), new Promise((r) => { setTimeout(r, 1500); })]); close(1); });
+}
+await (cluster.isPrimary ? lead() : work());

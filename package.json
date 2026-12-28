@@ -1,6 +1,6 @@
 {
   "name": "jhatpat-food-server",
-  "version": "3.0.0",
+  "version": "4.0.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -9,11 +9,12 @@
   "scripts": {
     "start": "node src/index.js",
     "test": "node --test --test-timeout=60000 \"test/*.test.js\"",
-    "draw-dishes": "node scripts/draw-dishes.js"
+    "backup": "scripts/backup.sh",
+    "api-doc": "node scripts/api-doc.js",
+    "whatsapp-template": "node scripts/whatsapp-template.js"
   },
   "dependencies": {
     "@fastify/compress": "^9.4.2",
-    "@fastify/cors": "^11.4.3",
     "@fastify/helmet": "^13.2.1",
     "@fastify/multipart": "^10.1.10",
     "@fastify/static": "^11.0.0",

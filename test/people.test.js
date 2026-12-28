@@ -46,12 +46,13 @@ test('search, filters and the menu', async () => {
 });
 
 test('office logins have limits', async () => {
-  const add = await f.call('POST', '/admin/staff', boss, { name: 'Kavita', email: 'k@test.local', role: 'support' }), t = await f.admin('k@test.local', add.password);
+  const add = await f.call('POST', '/admin/staff', boss, { name: 'Kavita', email: 'k@test.local', role: 'support' }), t = await f.admin('k@test.local', add.password); eq((await f.call('GET', '/admin/orders', t)).code, 403, 'own password first'); eq((await f.call('POST', '/admin/password', t, { current: add.password, next: 'my-own-password' })).code, 200);
   eq((await f.call('GET', '/admin/orders', t)).code, 200); for (const p of ['money', 'settings', 'staff', 'restaurants']) eq((await f.call('GET', `/admin/${p}`, t)).code, 403, p);
   for (const p of ['dashboard', 'orders', 'restaurants', 'riders', 'customers', 'reviews', 'coupons', 'money', 'settings', 'staff', 'audit', 'restaurants/1', 'orders?status=open&q=jp1001', 'customers?sort=spent&q=9']) eq((await f.call('GET', `/admin/${p}`, boss)).code, 200, p);
   eq((await f.call('PUT', '/admin/settings', boss, { payments: ['cash', 'upi_on_delivery'] })).code, 400, 'needs a UPI ID'); const ok = await f.call('PUT', '/admin/settings', boss, { payments: ['cash', 'upi_on_delivery'], upiId: 'shop@upi' }); eq(ok.upiId, 'shop@upi');
   const open = await f.call('GET', '/settings'); assert.ok(!('commissionBps' in open) && !('upiId' in open));
-  const c = await f.customer('9844444444'), u = (await f.call('GET', '/admin/customers?q=9844', boss)).customers[0]; await f.call('POST', `/admin/customers/${u.id}/block`, boss, { blocked: true }); eq((await f.call('GET', '/me', c.token)).code, 401);
+  const c = await f.customer('9844444444'), u = (await f.call('GET', '/admin/customers?q=9844', boss)).customers[0]; await f.call('POST', `/admin/customers/${u.id}/block`, boss, { blocked: true }); eq((await f.call('GET', '/me', c.token)).code, 200, 'still sees the order on the way'); const cart = await f.cart(c, 3, [{ dishId: (await f.call('GET', `/restaurants/3?${AT}`)).sections[0].dishes[2].id, qty: 1, choices: [] }]); eq((await f.call('POST', '/orders', c.token, cart)).code, 403);
+  eq((await f.call('GET', '/admin/dashboard', t)).days[0].sales, undefined, 'support does not see the money');
 });
 
 test('pictures are remade, and other files are refused', async () => {

@@ -6,17 +6,18 @@ import { createDatabase, migrate } from '../src/infra/pg.js';
 import { makeServices } from '../src/services.js';
 import { createApp } from '../src/app.js';
 import { seedIfEmpty } from '../src/seed.js';
+import { addSample } from './sample.js';
 
 /** The whole platform on a database and Redis prefix of its own, so test files can run side by side. */
-export async function start(name) {
+export async function start(name, over = {}) {
   if (!/_test\w*$/.test(name)) throw new Error('Tests only run on a _test database');
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'food-')), config = loadConfig({ databaseUrl: `postgres://127.0.0.1:5432/${name}`, redisUrl: 'redis://127.0.0.1:6379/7', prefix: name, dataDir, otpMode: 'dev', production: false, adminEmail: 'owner@test.local', adminPassword: 'test-owner-password', apiLimit: 1e6, sweep: false });
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'food-')), config = loadConfig({ databaseUrl: `postgres://127.0.0.1:5432/${name}`, redisUrl: 'redis://127.0.0.1:6379/7', prefix: name, dataDir, otpMode: 'dev', production: false, adminEmail: 'owner@test.local', adminPassword: 'test-owner-password', apiLimit: 1e6, guestLimit: 1e6, cacheSeconds: 0, sweep: false, ...over });
   await createDatabase(config.databaseUrl);
   const s = makeServices(config);
   await s.db.run('DROP SCHEMA public CASCADE; CREATE SCHEMA public');
   const keys = await s.redis.client.keys(`${name}:*`);
   if (keys.length) await s.redis.client.del(...keys);
-  await migrate(s.db); await seedIfEmpty(s);
+  await migrate(s.db); await seedIfEmpty(s); await addSample(s.db);
   const { app } = await createApp(s), url = await app.listen({ port: 0, host: '127.0.0.1' });
   /** Returns { code, ...answer } */
   const call = async (method, p, token, body) => { const r = await fetch(`${url}/api${p}`, { method, headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body ? { 'content-type': 'application/json' } : {}) }, body: body && JSON.stringify(body) }); return { ...(await r.json()), code: r.status }; };

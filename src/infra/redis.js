@@ -1,9 +1,10 @@
 import crypto from 'node:crypto';
 import { Redis } from 'ioredis';
+import { version } from '../config.js';
 import { ApiError } from '../lib/errors.js';
 
 export function openRedis(url, prefix) {
-  const r = new Redis(url, { maxRetriesPerRequest: null, enableReadyCheck: true, retryStrategy: (n) => Math.min(n * 200, 3000) });
+  const r = new Redis(url, { maxRetriesPerRequest: 2, commandTimeout: 4000, enableReadyCheck: true, retryStrategy: (n) => Math.min(n * 200, 3000) });
   r.on('error', (e) => console.error('Redis:', e.message));
   const k = (s) => `${prefix}:${s}`;
   const inflight = new Map();
@@ -18,7 +19,7 @@ export function openRedis(url, prefix) {
     },
     /** Cached value, or the result of fn. Only one caller per process does the work when the cache is cold. */
     async cached(name, seconds, fn) {
-      const key = k(`cache:${name}`), hit = await r.get(key);
+      const key = k(`cache:${version}:${name}`), hit = await r.get(key);
       if (hit) return JSON.parse(hit);
       if (!inflight.has(key)) {
         inflight.set(key, (async () => {
@@ -29,7 +30,7 @@ export function openRedis(url, prefix) {
       }
       return inflight.get(key);
     },
-    async forget(...names) { if (names.length) await r.del(...names.map((n) => k(`cache:${n}`))); },
+    async forget(...names) { if (names.length) await r.del(...names.map((n) => k(`cache:${version}:${n}`))); },
   };
 }
 
@@ -49,6 +50,9 @@ export function makeSessions(redis) {
       const v = await r.get(k(`session:${sha(token)}`));
       return v ? { ...JSON.parse(v), hash: sha(token) } : null;
     },
+    async change(hash, set) { const key = k(`session:${hash}`), v = await r.get(key); if (v) await r.set(key, JSON.stringify({ ...JSON.parse(v), ...set }), 'KEEPTTL'); },
+    /** A phone that is used stays logged in. */
+    keep: (hash, seconds) => r.expire(k(`session:${hash}`), seconds),
     end: (hash) => r.del(k(`session:${hash}`)),
     async endAll(kind, id, except) {
       const owner = k(`sessions:${kind}:${id}`), all = (await r.smembers(owner)).filter((h) => h !== except);

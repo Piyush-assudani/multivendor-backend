@@ -42,7 +42,10 @@ function tryCoupon(c, itemTotal, mine) {
 export async function quote(t, s, body, userId, { lock = false } = {}) {
   const asks = readItems(body.items), rid = check.id(body.restaurantId, 'Restaurant');
   const at = body.addressId ? await t.get('SELECT * FROM addresses WHERE id = $1 AND user_id = $2', check.id(body.addressId, 'Address'), userId ?? 0) ?? missing('Choose your address again') : body.lat != null ? spot(body) : null;
-  const r = await t.get(`SELECT r.*, is_open(r) now_open, ${at ? 'metres($2, $3, r.lat, r.lng)' : 'NULL::int'} metres FROM restaurants r WHERE r.id = $1 AND r.status = 'live' ${lock ? 'FOR SHARE' : ''}`, rid, ...(at ? [at.lat, at.lng] : [])) ?? missing('This restaurant is not on the app any more');
+  const when = body.when == null ? null : new Date(check.int(body.when, 'Delivery time', { max: 1e14 }));
+  // for later, the kitchen has to be open when it starts to cook and still when the food leaves
+  const sec = when && Math.floor(when.getTime() / 1000), lead = at ? '(r.prep_minutes + 15 + metres($2, $3, r.lat, r.lng) * 0.0035)' : 'r.prep_minutes + 25';
+  const r = await t.get(`SELECT r.*, ${when ? `(is_open_at(r, to_timestamp(${sec}) - ${lead} * interval '1 minute') AND is_open_at(r, to_timestamp(${sec}) - interval '10 minutes'))` : 'is_open(r)'} now_open, ${at ? 'metres($2, $3, r.lat, r.lng)' : 'NULL::int'} metres FROM restaurants r WHERE r.id = $1 AND r.status = 'live' ${lock ? 'FOR SHARE' : ''}`, rid, ...(at ? [at.lat, at.lng] : [])) ?? missing('This restaurant is not on the app any more');
   const dishes = new Map((await t.all(`SELECT * FROM dishes WHERE restaurant_id = $1 AND id = ANY($2) AND deleted_at IS NULL ${lock ? 'ORDER BY id FOR SHARE' : ''}`, rid, asks.map((a) => a.dishId))).map((d) => [d.id, d]));
   const lines = [], changes = [];
   asks.forEach((a, index) => {
@@ -56,7 +59,8 @@ export async function quote(t, s, body, userId, { lock = false } = {}) {
   const known = lock ? (code ? await t.all(`SELECT * FROM coupons WHERE code = $1 AND (restaurant_id = $2 OR restaurant_id IS NULL) AND ${COUPON_RUNS} ORDER BY restaurant_id NULLS LAST FOR UPDATE`, code, rid) : [])
     : await t.all(`SELECT * FROM coupons WHERE (restaurant_id = $1 OR restaurant_id IS NULL) AND ${COUPON_RUNS} ORDER BY restaurant_id NULLS LAST, min_order, id LIMIT 60`, rid);
   const past = userId && known.length ? await t.all("SELECT coupon_id, count(*) n FROM orders WHERE user_id = $1 AND status <> 'cancelled' GROUP BY 1", userId) : null;
-  const mine = past && { orders: past.reduce((n, x) => n + x.n, 0), used: Object.fromEntries(past.map((x) => [x.coupon_id, x.n])) };
+  const before = past && await t.get('SELECT ordered FROM users WHERE id = $1', userId);
+  const mine = past && { orders: past.reduce((n, x) => n + x.n, 0) + (before.ordered ? 1 : 0), used: Object.fromEntries(past.map((x) => [x.coupon_id, x.n])) };
   const tried = known.map((c) => ({ c, ...tryCoupon(c, itemTotal, mine) })), hit = code ? tried.find((x) => x.c.code === code) : null;
   const couponError = !code ? '' : hit ? hit.error ?? '' : 'This code is not valid here', use = hit && !hit.error ? hit : null;
 
@@ -64,17 +68,19 @@ export async function quote(t, s, body, userId, { lock = false } = {}) {
   const fullDelivery = at && lines.length ? deliveryFee(s, metres) : 0, freeDelivery = !!use?.freeDelivery || (s.freeDeliveryAbove > 0 && itemTotal >= s.freeDeliveryAbove), delivery = freeDelivery ? 0 : fullDelivery;
   const platform = lines.length ? s.platformFee : 0, tip = check.int(body.tip ?? 0, 'Tip', { max: 500 });
   // GST on food is charged on what the restaurant really gets for it, so only the restaurant's own discount lowers it
-  const gst = Math.round(((itemTotal + packing - byRestaurant) * s.foodGst) / 100 + ((delivery + platform) * s.feeGst) / 100);
-  const total = itemTotal + packing - discount + delivery + platform + gst + tip;
-  const problem = !s.open ? s.closedMessage : !r.now_open ? `${r.name} is closed right now` : at && metres > s.maxKm * 1000 ? `${r.name} is too far from this address` : itemTotal < r.min_order ? `The smallest order here is ₹${r.min_order}` : '';
+  const tax = [{ of: 'Food', on: itemTotal + packing - byRestaurant, rate: s.foodGst }, { of: 'Delivery and platform fee', on: delivery + platform, rate: s.feeGst }].map((x) => ({ ...x, amount: Math.round((x.on * x.rate) / 100) }));
+  const gst = tax[0].amount + tax[1].amount, sum = itemTotal + packing - discount + delivery + platform + gst + tip;
+  const have = userId ? Math.max(0, (await t.get('SELECT COALESCE(sum(amount), 0)::int n FROM wallet WHERE user_id = $1', userId)).n) : 0, wallet = body.useWallet ? Math.min(have, sum) : 0, total = sum - wallet;
+  const minutes = r.prep_minutes + travelMinutes(metres), soon = when && when.getTime() < Date.now() + (minutes + 10) * 60_000, far = when && when.getTime() > Date.now() + 2 * 86400_000;
+  const problem = !s.open ? s.closedMessage : soon ? 'Choose a later time, or order for now' : far ? 'You can order at most two days ahead' : !r.now_open ? `${r.name} is closed ${when ? 'at that time' : 'right now'}` : at && metres > s.maxKm * 1000 ? `${r.name} is too far from this address` : itemTotal < r.min_order ? `The smallest order here is ₹${r.min_order}` : '';
   const commission = Math.round(((itemTotal - byRestaurant) * r.commission_bps) / 10000), commissionGst = Math.round((commission * s.commissionGst) / 100);
   return {
-    restaurant: r, address: at, lines, coupon: use?.c ?? null, metres,
+    restaurant: r, when, address: at, lines, coupon: use?.c ?? null, metres,
     money: { commission, commissionGst, restaurantDue: itemTotal + packing - byRestaurant - commission - commissionGst, riderPay: riderPay(s, metres) + tip },
     public: {
-      lines: lines.map((l) => ({ index: l.index, price: l.price, total: l.total })), changes, couponError, problem, metres, minutes: r.prep_minutes + travelMinutes(metres),
-      coupons: lock ? [] : tried.map((x) => ({ code: x.c.code, title: x.c.title, error: x.error ?? '', saves: x.error ? 0 : x.freeDelivery ? fullDelivery : x.off })),
-      bill: { itemTotal, packing, discount, coupon: use ? code : '', delivery, fullDelivery, platform, gst, tip, total },
+      lines: lines.map((l) => ({ index: l.index, price: l.price, total: l.total })), changes, couponError, problem, metres, minutes, walletHas: have, hours: { opens: r.opens, closes: r.closes, offDays: r.off_days, shut: !r.open },
+      coupons: lock ? undefined : tried.filter((x) => !(x.c.first_order && mine?.orders)).map((x) => ({ code: x.c.code, title: x.c.title, error: x.error ?? '', saves: x.error ? 0 : x.freeDelivery ? fullDelivery : x.off })),
+      bill: { itemTotal, packing, discount, coupon: use ? code : '', delivery, fullDelivery, platform, gst, tax, tip, wallet, total },
     },
   };
 }

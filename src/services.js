@@ -5,14 +5,17 @@ import { makeAuth } from './modules/auth.js';
 import { makeRestaurants } from './modules/restaurants.js';
 import { makeOrders } from './modules/orders.js';
 import { makeMoney } from './modules/money.js';
+import { makeErrors } from './modules/errors.js';
+import { makeRoles } from './modules/roles.js';
 import { makeAdmin } from './modules/admin.js';
 import { defaultSettings } from './modules/settings.js';
 
 export function makeServices(config) {
-  const db = openPg(config.databaseUrl), redis = openRedis(config.redisUrl, config.prefix), sessions = makeSessions(redis), live = makeLive(redis);
+  const db = openPg(config.databaseUrl, { max: config.dbPool }), redis = openRedis(config.redisUrl, config.prefix), sessions = makeSessions(redis), live = makeLive(redis);
   const settings = () => redis.cached('settings', 30, async () => ({ ...defaultSettings, ...(await db.get("SELECT value FROM settings WHERE key = 'platform'"))?.value }));
   const audit = (a) => db.run('INSERT INTO audit_log (actor, action, entity, entity_id, summary, change, ip) VALUES ($1,$2,$3,$4,$5,$6,$7)', a.actor, a.action, a.entity, String(a.entityId ?? ''), (a.summary ?? '').slice(0, 300), a.change ? JSON.stringify(a.change) : null, a.ip ?? '');
-  const auth = makeAuth({ config, db, redis, sessions, live, audit }), restaurants = makeRestaurants({ db, redis, settings }), orders = makeOrders({ db, settings, live }), money = makeMoney({ db, live });
+  const errors = makeErrors(db), roles = makeRoles({ db });
+  const auth = makeAuth({ config, db, redis, sessions, live, audit }), restaurants = makeRestaurants({ config, db, redis, settings, live }), orders = makeOrders({ db, settings, live }), money = makeMoney({ db, live });
   const admin = makeAdmin({ db, redis, live, auth, settings, restaurants, orders });
-  return { config, db, redis, sessions, live, settings, audit, auth, restaurants, orders, money, admin, async close() { redis.client.disconnect(); await db.close(); } };
+  return { config, db, redis, sessions, live, settings, audit, auth, restaurants, orders, money, admin, errors, roles, async close() { redis.client.disconnect(); await db.close(); } };
 }

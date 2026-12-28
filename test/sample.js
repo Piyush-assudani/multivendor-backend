@@ -12,10 +12,10 @@ export const RESTAURANTS = [
   { name: 'Rasoi Junction', image: 'paneer', cuisines: ['North Indian', 'Thali'], area: 0, at: [23.0291, 72.5148], two: 450, prep: 22, pack: 15, sold: 1840, rate: [430, 1892], offer: ['RASOI20', '20% off up to ₹80', 'percent', 20, 80, 249], menu: {
     'Must try': [['Paneer butter masala', 'Soft paneer in a tomato and cashew gravy', 240, 'paneer', v, [HALF, CHEESE], 1], ['Rasoi special thali', 'Two sabzi, dal, rice, four rotis, salad and sweet', 280, 'thali', v, [], 1]],
     'Main course': [['Dal tadka', 'Yellow dal with ghee, garlic and red chilli', 170, 'dal', v, [HALF]], ['Chole masala', 'Slow cooked chickpeas, a little tangy', 190, 'chole', v, [HALF]], ['Kadai paneer', 'Paneer with capsicum and pounded spices', 250, 'paneer', v, [HALF, SPICE]]],
-    'Breads and rice': [['Butter roti', 'From the tandoor', 22, 'roti', v], ['Veg pulao', 'Basmati rice with vegetables', 180, 'biryani', v]], Drinks: [['Sweet lassi', 'Thick, with dry fruits', 90, 'lassi', v]] } },
+    'Breads and rice': [['Butter roti', 'From the tandoor', 22, 'roti', v], ['Veg pulao', 'Basmati rice with vegetables', 180, 'biryaniveg', v]], Drinks: [['Sweet lassi', 'Thick, with dry fruits', 90, 'lassi', v]] } },
   { name: 'Dum Handi Biryani', image: 'biryani', cuisines: ['Biryani', 'North Indian'], area: 1, at: [23.0369, 72.5302], two: 550, prep: 28, pack: 20, sold: 2210, rate: [610, 2623], offer: ['HANDI75', '₹75 off above ₹399', 'flat', 75, 0, 399], menu: {
-    Biryani: [['Chicken dum biryani', 'Sealed handi, long rice, raita with it', 290, 'biryani', n, [size(['Serves 1', 0], ['Serves 2', 220], ['Family, serves 4', 640]), SPICE], 1], ['Veg dum biryani', 'Seasonal vegetables and fried onion', 230, 'biryani', v, [size(['Serves 1', 0], ['Serves 2', 180])], 1], ['Egg biryani', 'Two boiled eggs in masala rice', 240, 'biryani', g, [SPICE]]],
-    Curries: [['Butter chicken', 'Smoky chicken in a mild gravy', 340, 'paneer', n, [HALF]], ['Dal makhani', 'Cooked through the night', 220, 'dal', v]], Sweets: [['Gulab jamun, 2 pieces', 'Warm, in sugar syrup', 70, 'gulab', v]] } },
+    Biryani: [['Chicken dum biryani', 'Sealed handi, long rice, raita with it', 290, 'biryani', n, [size(['Serves 1', 0], ['Serves 2', 220], ['Family, serves 4', 640]), SPICE], 1], ['Veg dum biryani', 'Seasonal vegetables and fried onion', 230, 'biryaniveg', v, [size(['Serves 1', 0], ['Serves 2', 180])], 1], ['Egg biryani', 'Two boiled eggs in masala rice', 240, 'biryaniegg', g, [SPICE]]],
+    Curries: [['Butter chicken', 'Smoky chicken in a mild gravy', 340, 'butterchicken', n, [HALF]], ['Dal makhani', 'Cooked through the night', 220, 'dal', v]], Sweets: [['Gulab jamun, 2 pieces', 'Warm, in sugar syrup', 70, 'gulab', v]] } },
   { name: 'Dosa Darbar', image: 'dosa', cuisines: ['South Indian', 'Healthy'], veg: 1, area: 4, at: [23.0141, 72.5267], two: 250, prep: 15, pack: 10, sold: 1520, rate: [380, 1710], menu: {
     Dosa: [['Masala dosa', 'Crisp, with potato masala', 120, 'dosa', v, [CHEESE], 1], ['Mysore masala dosa', 'With red garlic chutney', 140, 'dosa', v, [CHEESE]], ['Plain ghee roast', 'Thin and crisp in pure ghee', 130, 'dosa', v]],
     'Idli and more': [['Idli sambar, 3 pieces', 'Soft idli, two chutneys', 80, 'idli', v, [], 1], ['Thatte idli', 'Big and flat, with podi', 90, 'idli', v]], Drinks: [['Filter coffee', 'Strong, in a steel tumbler', 50, 'coffee', v]] } },
@@ -37,3 +37,21 @@ export const RESTAURANTS = [
 ];
 export const COUPONS = [['WELCOME50', '50% off up to ₹100 on your first order', 'percent', 50, 100, 149, true, 1], ['FREEDEL', 'Free delivery above ₹299', 'delivery', 0, 0, 299, false, 3]];
 export const RIDERS = [['9000000101', 'Ravi Solanki', 'GJ01AB1234', 23.0310, 72.5200], ['9000000102', 'Imran Pathan', 'GJ01CD5678', 23.0150, 72.5160]];
+
+/** Puts the sample town into a test database. */
+export async function addSample(db) {
+  await db.tx(async (t) => {
+    await t.run("UPDATE settings SET value = value || jsonb_build_object('areas', $1::jsonb) WHERE key = 'platform'", JSON.stringify(AREAS));
+    for (const [i, r] of RESTAURANTS.entries()) {
+      const a = AREAS[r.area], { id } = await t.get(`INSERT INTO restaurants (phone, status, name, owner_name, image, cuisines, pure_veg, address, area, lat, lng, fssai, price_for_two, prep_minutes, packing_fee, min_order, open, opens, closes, stars, reviews, sold)
+        VALUES ($1,'live',$2,'Sample owner',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,99,true,0,1440,$14,$15,$16) RETURNING id`, `90000002${String(i + 1).padStart(2, '0')}`, r.name, `/photos/dish-${r.image}.webp`, r.cuisines, !!r.veg, `Shop ${i + 3}, Main Road, ${a.name}`, a.name, ...r.at, `100000000000${String(i + 1).padStart(2, '0')}`, r.two, r.prep, r.pack, r.rate[1], r.rate[0], r.sold);
+      for (const [s, [name, dishes]] of Object.entries(r.menu).entries()) {
+        const { id: sec } = await t.get('INSERT INTO sections (restaurant_id, name, sort) VALUES ($1,$2,$3) RETURNING id', id, name, s);
+        for (const [n, [dish, about, price, pic, diet, options = [], star]] of dishes.entries()) await t.run('INSERT INTO dishes (restaurant_id, section_id, name, about, image, diet, price, options, star, sold, sort) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)', id, sec, dish, about, `/photos/dish-${pic}.webp`, diet, price, JSON.stringify(options), !!star, star ? 100 : 10, n);
+      }
+      if (r.offer) await t.run('INSERT INTO coupons (restaurant_id, code, title, type, value, max_discount, min_order) VALUES ($1,$2,$3,$4,$5,$6,$7)', id, ...r.offer);
+    }
+    for (const c of COUPONS) await t.run('INSERT INTO coupons (code, title, type, value, max_discount, min_order, first_order, per_user) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)', ...c);
+    for (const [phone, name, plate, lat, lng] of RIDERS) await t.run("INSERT INTO riders (phone, status, name, plate, licence, lat, lng) VALUES ($1,'live',$2,$3,'SAMPLE0000',$4,$5)", phone, name, plate, lat, lng);
+  });
+}

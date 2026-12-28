@@ -14,7 +14,7 @@ async function fillsFrame(small) {
 }
 
 /** Re-encodes an uploaded picture. Nothing from the original file survives except the pixels, so no hidden data or scripts get through. */
-export async function saveImage(buf, dir) {
+export async function saveImage(buf, dir, at = '/uploads') {
   let name = crypto.randomBytes(12).toString('hex');
   try {
     const img = sharp(buf, { limitInputPixels: 50_000_000, failOn: 'error' }).rotate();
@@ -28,5 +28,5 @@ export async function saveImage(buf, dir) {
     if (e.code) throw e;
     bad('That file is not a picture we can read. Use a JPG, PNG or WebP photo.');
   }
-  return `/uploads/${name}.webp`;
+  return `${at}/${name}.webp`;
 }

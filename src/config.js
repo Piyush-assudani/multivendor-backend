@@ -1,8 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import os from 'node:os';
 
 export const serverRoot = path.resolve(import.meta.dirname, '..');
+
+/** Raise it with every release. Saved answers of another version are never read. */
+export const version = '4.0.0';
 
 export function loadConfig(over = {}) {
   const envPath = path.join(serverRoot, '.env');
@@ -15,11 +19,19 @@ export function loadConfig(over = {}) {
   const e = process.env, production = e.NODE_ENV === 'production';
   const otpMode = e.OTP_MODE ?? 'off';
   if (production && otpMode === 'dev') throw new Error('OTP_MODE=dev shows login codes to anyone. It cannot be used with NODE_ENV=production.');
+  const whatsapp = { api: e.WHATSAPP_API || 'https://graph.facebook.com', version: e.WHATSAPP_VERSION || 'v27.0', token: e.WHATSAPP_TOKEN || '', phoneId: e.WHATSAPP_PHONE_ID || '', template: e.WHATSAPP_TEMPLATE || 'login_code', lang: e.WHATSAPP_LANG || 'en_US' };
+  if (!['dev', 'whatsapp', 'off'].includes(otpMode)) throw new Error('OTP_MODE is dev, whatsapp or off.');
+  if (otpMode === 'whatsapp' && !(whatsapp.token && whatsapp.phoneId)) throw new Error('OTP_MODE=whatsapp needs WHATSAPP_TOKEN and WHATSAPP_PHONE_ID in server/.env.');
+  const review = { phone: e.REVIEW_PHONE || '', code: e.REVIEW_CODE || '' };
+  if (review.phone && !(/^[6-9]\d{9}$/.test(review.phone) && /^\d{6}$/.test(review.code) && !/^(\d)\1+$|^123456$/.test(review.code))) throw new Error('REVIEW_PHONE needs a 10-digit number and REVIEW_CODE 6 digits that are not easy to guess.');
+  const host = e.HOST || '127.0.0.1';
+  if (otpMode === 'dev' && host !== '127.0.0.1' && host !== 'localhost') console.warn('OTP_MODE=dev shows login codes to everyone who can reach this server. Only for testing on your own Wi-Fi.');
   return {
-    production, port: Number(e.PORT || 4050), host: e.HOST || '127.0.0.1', trustProxy: e.TRUST_PROXY === '1',
+    review, mapTiles: e.MAP_TILES || 'https://tile.openstreetmap.org', whatsapp, production, port: Number(e.PORT || 4050), host: e.HOST || '127.0.0.1', otpBudget: Number(e.OTP_PER_HOUR || 500), otpPerDay: Number(e.OTP_PER_DAY || 2000), version, cacheSeconds: Number(e.CACHE_SECONDS ?? 15),
+    workers: Math.max(1, Number(e.WORKERS || (production ? Math.min(4, os.availableParallelism()) : 1))), dbPool: Number(e.DB_POOL || 10), guestLimit: Number(e.GUEST_LIMIT || 1200), trustProxy: Number(e.TRUST_PROXY || 0) || false,
     databaseUrl: e.DATABASE_URL || 'postgres://127.0.0.1:5432/jhatpat_food', redisUrl: e.REDIS_URL || 'redis://127.0.0.1:6379/7',
     prefix: e.APP_PREFIX || 'jhatpat_food',
-    adminEmail: e.ADMIN_EMAIL, adminPassword: e.ADMIN_PASSWORD, otpMode, apiLimit: Number(e.API_LIMIT || 900), dataDir: e.DATA_DIR || path.join(serverRoot, 'data'),
-    origins: (e.ALLOWED_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean), ...over,
+    adminEmail: e.ADMIN_EMAIL, adminPassword: e.ADMIN_PASSWORD, otpMode, apiLimit: Number(e.API_LIMIT || 300), dataDir: e.DATA_DIR || path.join(serverRoot, 'data'),
+    ...over,
   };
 }
