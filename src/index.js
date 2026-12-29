@@ -13,8 +13,9 @@ async function lead() {
   await createDatabase(config.databaseUrl);
   const s = makeServices(config);
   await migrate(s.db); await seedIfEmpty(s);
-  // for hosts without a command line: DEMO_DATA=add (with DEMO_AT) or DEMO_DATA=remove; without it nothing happens
+  // for hosts without a command line: DEMO_DATA=add (with DEMO_AT) or DEMO_DATA=remove; without it only new pictures are put in, and only when there is demo data
   if (['add', 'remove'].includes(process.env.DEMO_DATA)) await makeDemo(s)[process.env.DEMO_DATA](process.env.DEMO_AT).then(console.log, (e) => console.error('Demo data:', e.message));
+  else await makeDemo(s).pictures().catch((e) => console.error('Demo pictures:', e.message));
   await s.close();
   let stopping = false, crashes = 0;
   const start = () => { cluster.fork(); };

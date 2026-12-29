@@ -3,6 +3,7 @@ import { makeBlocker } from '../infra/guard.js';
 import { check } from '../lib/check.js';
 import { ApiError, bad } from '../lib/errors.js';
 import { checkPassword, hashPassword, DUMMY } from '../lib/password.js';
+import { matches, newSecret } from '../lib/totp.js';
 import { sendLoginCode } from '../whatsapp.js';
 
 const MIN = 60_000, HOUR = 60 * MIN, DAYS = 60 * 86400, STAFF_SECONDS = 12 * 3600;
@@ -18,6 +19,8 @@ export function makeAuth({ config, db, redis, sessions, live, audit }) {
 
   async function sendCode({ kind = 'customer', phone }, ip) {
     const id = who(kind, phone);
+    // on a public test server: only these numbers see their code on the screen, nobody can log in as somebody else
+    if (config.otpMode === 'dev' && config.devPhones.length && !config.devPhones.includes(phone)) throw new ApiError(403, 'This is a test server. Your number is not on the list.');
     if (config.otpMode === 'off') throw new ApiError(503, 'Phone login is not set up yet');
     await redis.limit(`otp-ip:${ip}`, 200, HOUR); // phone companies put many people behind one address
     await blocker.check(ip);
@@ -60,10 +63,33 @@ export function makeAuth({ config, db, redis, sessions, live, audit }) {
     await redis.limit(`login:${email}`, 8, 15 * MIN, 'Too many tries for this account. Wait 15 minutes.');
     const s = await db.get('SELECT * FROM staff WHERE lower(email) = $1', email), ok = await checkPassword(body.password, s?.password_hash ?? DUMMY);
     if (!s || !ok || !s.active) { await blocker.strike(ip); await audit({ actor: email, action: 'login failed', entity: 'staff', ip }); throw new ApiError(401, 'Email or password is not right'); }
+    if (s.totp_secret) {
+      if (body.code === undefined || body.code === '') throw new ApiError(401, 'Type the 6 digits from your authenticator app', { needCode: true });
+      if (!(await spend(s, body.code))) { await blocker.strike(ip); await audit({ actor: email, action: 'second step failed', entity: 'staff', entityId: s.id, ip }); throw new ApiError(401, 'That code is not right. Wait for the next one.', { needCode: true }); }
+    }
     await r.del(k(`limit:login:${email}`));
     await db.run('UPDATE staff SET last_login_at = now() WHERE id = $1', s.id);
     await audit({ actor: s.name, action: 'logged in', entity: 'staff', entityId: s.id, ip });
     return { token: await sessions.start({ kind: 'staff', id: s.id, name: s.name, role: s.role, mustChange: s.must_change }, STAFF_SECONDS), me: me(s), mustChange: s.must_change };
+  }
+  /** Takes a code of the second step. The update lets each code through only once, also when two people send it at the same moment. */
+  const spend = async (s, code) => { const step = matches(s.totp_secret, code, s.totp_used); return step > 0 && (await db.run('UPDATE staff SET totp_used = $2 WHERE id = $1 AND totp_used < $2', s.id, step)) === 1; };
+  /** First a secret for the app on the phone; it counts only after one right code came back. */
+  async function twoStart(x) {
+    const s = await db.get('SELECT email, totp_secret FROM staff WHERE id = $1', x.id); if (s.totp_secret) bad('The second step is already on');
+    const secret = newSecret(); await r.set(k(`totp:${x.id}`), secret, 'EX', 600);
+    return { secret, uri: `otpauth://totp/${encodeURIComponent(`Jhatpat:${s.email}`)}?secret=${secret}&issuer=Jhatpat` };
+  }
+  async function twoOn(x, body) {
+    await redis.limit(`totp:${x.id}`, 10, 15 * MIN); const secret = await r.get(k(`totp:${x.id}`)); if (!secret) bad('This took too long. Start again.');
+    const step = matches(secret, body.code); if (!step) bad('That code is not right. Wait for the next one.');
+    await db.run('UPDATE staff SET totp_secret = $2, totp_used = $3 WHERE id = $1', x.id, secret, step); await r.del(k(`totp:${x.id}`)); await sessions.endAll('staff', x.id, x.hash);
+  }
+  async function twoOff(x, body) {
+    await redis.limit(`password:${x.id}`, 8, 15 * MIN); const s = await db.get('SELECT * FROM staff WHERE id = $1', x.id);
+    if (typeof body.password !== 'string' || !(await checkPassword(body.password, s.password_hash))) bad('Your password is not right');
+    if (s.totp_secret && !(await spend(s, body.code))) bad('That code is not right. Wait for the next one.');
+    await db.run("UPDATE staff SET totp_secret = '' WHERE id = $1", x.id);
   }
   async function changePassword(session, body) {
     await redis.limit(`password:${session.id}`, 8, 15 * MIN);
@@ -76,5 +102,5 @@ export function makeAuth({ config, db, redis, sessions, live, audit }) {
   }
   /** Ends every login of a person, on every device, also the live connection. */
   async function kick(kind, id) { await sessions.endAll(kind, id); live.cut(`${kind}:${id}`); }
-  return { phoneMac, sendCode, verifyCode, staffLogin, changePassword, me, kick };
+  return { twoStart, twoOn, twoOff, phoneMac, sendCode, verifyCode, staffLogin, changePassword, me, kick };
 }

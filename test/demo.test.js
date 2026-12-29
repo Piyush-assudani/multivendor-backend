@@ -25,6 +25,10 @@ test('the demo comes, works from the first tap to the door, and goes without tou
   const real = await f.customer('9811111111'), kitchen = await f.login('partner', '8000000201'), rider = await f.login('rider', '8000000101'), old = await whole(real, 1, kitchen, rider, f.HOME), before = await count(), areas = (await f.call('GET', '/settings')).areas.length;
   await assert.rejects(demo.add(''), /DEMO_AT/); await assert.rejects(demo.add('200,10'), /DEMO_AT/);
   assert.match(await demo.add(`${AT.lat},${AT.lng}`), /11 restaurants and 2 riders/); assert.match(await demo.add('1,1'), /already/); eq((await f.call('GET', '/settings')).areas.length, areas + 8);
+  assert.match(await demo.add('1,1'), /New pictures: 0/);
+  // a server that starts with a new release puts the new pictures in by itself, but leaves the restaurant's own photo alone
+  await f.db.run("UPDATE restaurants SET image = '/photos/dish-paneer.webp' WHERE phone = '9000000201'"); await f.db.run("UPDATE restaurants SET image = '/uploads/own.webp' WHERE phone = '9000000203'");
+  eq(await demo.pictures(), 1); const pic = async (n) => (await f.db.get('SELECT image FROM restaurants WHERE phone = $1', n)).image; eq(await pic('9000000201'), '/photos/sw-paneer.webp'); eq(await pic('9000000203'), '/uploads/own.webp');
   const home = await f.call('GET', `/home?lat=${AT.lat}&lng=${AT.lng}`); assert.ok(home.restaurants.length >= 10); eq(home.restaurants[0].rating, null, 'no invented ratings');
 
   const a = await f.call('POST', '/addresses', real.token, { label: 'Work', name: 'Neha', phone: '9811111111', line1: 'Office 4', area: 'Main Market', ...AT }), here = { ...real, addressId: a.id }, id = home.restaurants.find((r) => r.name === 'Rasoi Junction').id;

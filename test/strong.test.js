@@ -15,7 +15,7 @@ const FIELDS = ['phone', 'code', 'kind', 'name', 'title', 'text', 'reason', 'ite
 
 test('every private route refuses strangers and the wrong kind of login', async () => {
   for (const r of routes.filter((x) => x.access !== 'open')) {
-    const url = r.url.replace(/^\/api/, '').replace(/:\w+/, '1'), other = who[r.access === 'customer' ? 'partner' : 'customer'];
+    const url = r.url.replace(/^\/api/, '').replace(/:\w+/g, '1'), other = who[r.access === 'customer' ? 'partner' : 'customer'];
     for (const t of [null, 'forged-token', other]) eq((await f.call(r.method, url, t, r.method === 'GET' ? undefined : {})).code, 401, `${r.method} ${url}`);
   }
 });
@@ -48,6 +48,15 @@ test('crashes are kept once, without numbers of people', async () => {
 test('an old app is asked to update, a new one is not', async () => {
   const ask = (v) => fetch(`${f.url}/api/v1/settings`, { headers: { 'x-app': `customer/${v}` } }).then((r) => r.status);
   await f.call('PUT', '/admin/settings', boss, { minVersion: { customer: '4.1.0', partner: '1.0.0' } }); eq(await ask('4.0.9'), 426); eq(await ask('4.1.0'), 200); eq(await ask('10.0.0'), 200); await f.call('PUT', '/admin/settings', boss, { minVersion: { customer: '1.0.0', partner: '1.0.0' } });
+});
+
+test('declining what is not there is no accident', async () => { const d = await f.login('rider', '9000000101'); eq((await f.call('POST', '/rider/orders/999999/decline', d)).code, 200); });
+
+test('two people who lock each other out both get through', async () => {
+  const c = await f.db.pool.connect(); await c.query('BEGIN'); await c.query("SET LOCAL deadlock_timeout = '10s'"); await c.query("UPDATE favorites SET user_id = user_id WHERE false"); await c.query('LOCK TABLE favorites IN EXCLUSIVE MODE');
+  await f.db.run("CREATE OR REPLACE FUNCTION slow_two() RETURNS int LANGUAGE plpgsql AS $$ BEGIN LOCK TABLE declined IN EXCLUSIVE MODE; PERFORM pg_sleep(.15); LOCK TABLE favorites IN EXCLUSIVE MODE; RETURN 7; END $$");
+  const other = f.db.get('SELECT slow_two() v'); await new Promise((r) => { setTimeout(r, 80); }); const mine = c.query('LOCK TABLE declined IN EXCLUSIVE MODE'); await mine; await c.query('COMMIT'); c.release(); eq((await other).v, 7);
+  await f.db.run('DROP FUNCTION slow_two()');
 });
 
 test('a new release never reads what the old one saved', async () => {
@@ -91,7 +100,7 @@ test('no input whatsoever breaks a route', async () => {
   const skip = /logout|\/me$|password|staff|status$/; // these would end the logins this test needs
   await Promise.all(routes.map(async (r, i) => { for (let k = 0; k < 14; k++) {
     if (skip.test(r.url) && r.method !== 'GET') continue;
-    const v = (j) => NASTY[(i * 7 + k * 5 + j * 3) % NASTY.length], url = r.url.replace(':id', ['1', '0', '999999999999999', 'abc', '-1'][k % 5]).replace(/:\w+/, encodeURIComponent(String(v(1)).slice(0, 80)) || 'x');
+    const v = (j) => NASTY[(i * 7 + k * 5 + j * 3) % NASTY.length], url = r.url.replace(':id', ['1', '0', '999999999999999', 'abc', '-1'][k % 5]).replace(/:\w+/, encodeURIComponent(String(v(1)).slice(0, 80)) || 'x').replace(/:\w+/g, '1');
     const q = r.method === 'GET' ? `?${FIELDS.concat('q', 'page', 'size', 'sort', 'before', 'cuisine').map((x, j) => `${x}=${encodeURIComponent(String(v(j)).slice(0, 60))}`).slice(k, k + 30).join('&')}&lat=23.03&lng=72.5` : '';
     const res = await fetch(f.url + url + q, { method: r.method, headers: { authorization: `Bearer ${who[r.access] ?? (r.access === 'open' ? '' : boss)}`, ...(r.method === 'GET' ? {} : { 'content-type': 'application/json' }) }, ...(r.method === 'GET' ? {} : { body: JSON.stringify(Object.fromEntries(FIELDS.map((x, j) => [x, v(j)]))) }) });
     n++; const body = await res.text(); if (res.status >= 500 || !url.endsWith('/system') && /at .*\.js:\d+|SELECT |syntax error/.test(body)) broken.push(`${r.method} ${url} ${res.status} ${body.slice(0, 120)}`);

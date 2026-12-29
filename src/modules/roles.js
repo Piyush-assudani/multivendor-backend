@@ -12,8 +12,10 @@ export function makeRoles({ db }) {
   return {
     rights, may: async (role, right) => (await rights(role)).includes(right),
     list: async () => ({ permissions: await db.all('SELECT name, about FROM permissions ORDER BY sort'), roles: await db.all('SELECT r.name, r.title, r.builtin, COALESCE(array_agg(p.permission) FILTER (WHERE p.permission IS NOT NULL), \'{}\') rights, (SELECT count(*) FROM staff s WHERE s.role = r.name) people FROM roles r LEFT JOIN role_permissions p ON p.role = r.name GROUP BY r.name ORDER BY r.builtin DESC, r.title') }),
-    async save(name, b) {
+    async save(name, b, by) {
       const title = check.text(b.title, 'a name', { min: 2, max: 30 }), list = [...new Set(Array.isArray(b.rights) ? b.rights : [])];
+      const mine = await rights(by); if (by !== 'owner' && list.some((r) => !mine.includes(r))) throw new ApiError(403, 'You can only give away what you may do yourself');
+      if (name === by) bad('You cannot change your own role');
       if (name === 'owner') bad('The owner can always do everything');
       await db.tx(async (t) => {
         const known = new Set((await t.all('SELECT name FROM permissions')).map((p) => p.name)); if (!list.length || list.some((r) => !known.has(r))) bad('Choose what this role may do');

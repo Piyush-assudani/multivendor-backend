@@ -1,5 +1,6 @@
 import { check } from '../lib/check.js';
 import { bad } from '../lib/errors.js';
+import { extras } from './art.js';
 
 /** Settings of the whole platform. A setting added in a later version starts with the value from here. Money is in rupees. */
 export const defaultSettings = {
@@ -10,7 +11,7 @@ export const defaultSettings = {
   company: { name: '', address: '', gstin: '', fssai: '', officer: '', email: '' },
 };
 /** What the apps may know. Commission and rider pay stay in the office. */
-export const publicSettings = ({ appName, open, closedMessage, supportPhone, maxKm, payments, areas, acceptMinutes, storeLinks, company }, otp) => ({ appName, open, closedMessage, supportPhone, maxKm, payments, areas, acceptMinutes, otp, storeLinks, ready: areas.length > 0, seller: company.name });
+export const publicSettings = ({ appName, open, closedMessage, supportPhone, maxKm, payments, areas, acceptMinutes, storeLinks, company }, otp) => ({ appName, open, closedMessage, supportPhone, maxKm, payments, areas, acceptMinutes, otp, storeLinks, art: extras, ready: areas.length > 0, seller: company.name });
 
 export const coord = (v, what, most) => (typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= most ? v : bad(`${what} is not right`));
 export const spot = (b) => ({ lat: coord(b.lat, 'The place on the map', 90), lng: coord(b.lng, 'The place on the map', 180) });

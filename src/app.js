@@ -49,11 +49,16 @@ export async function createApp(s) {
     errors.add('server', `${req.method} ${req.routeOptions?.url}: ${e.message}`, e.stack, config.version);
     return reply.code(500).send({ error: 'Something broke on the server. We have been told. Try again.' });
   });
+  // how long the server itself worked, so a slow network can be told from a slow server
+  app.addHook('onSend', async (req, reply) => { reply.header('permissions-policy', 'camera=(self), geolocation=(self), microphone=(), payment=(), usb=()'); reply.header('server-timing', `app;dur=${reply.elapsedTime.toFixed(1)}`); });
+  let warned = false;
   app.decorateRequest('session', null);
   app.addHook('onRequest', async (req, reply) => {
     if (!req.url.startsWith('/api/')) return;
     reply.header('cache-control', 'no-store');
     if (req.url === '/api/health') return;
+    if (config.adminIps.length && req.url.startsWith('/api/admin') && !config.adminIps.includes(req.ip)) missing('Not found'); // the office only from known places
+    if (!req.session && config.production && !config.trustProxy && req.headers['x-forwarded-for'] && !warned) { warned = true; errors.add('server', 'TRUST_PROXY is not set, but a proxy is in front. All visitors look like one address, so the limits hit everybody together. See .env.example.'); }
     guard.check();
     req.session = await sessions.read(/^Bearer (\S+)$/.exec(req.headers.authorization ?? '')?.[1]);
     const x = req.session; // many phones share one address, so people who are logged in are counted one by one
@@ -65,14 +70,15 @@ export async function createApp(s) {
   const c = { ...makeContext(app, s, uploads), guard };
   for (const routes of [publicRoutes, customerRoutes, partnerRoutes, riderRoutes, officeRoutes]) routes(c);
   app.all('/api/*', () => missing('Not found'));
-  for (const name of ['privacy', 'terms', 'refunds', 'delete-account']) app.get(`/${name}`, async (req, reply) => reply.type('text/html; charset=utf-8').header('cache-control', 'public, max-age=300').send(legalPage(name, await settings())));
+  for (const name of ['privacy', 'terms', 'refunds', 'delete-account']) app.get(`/${name}`, async (req, reply) => reply.type('text/html; charset=utf-8').header('cache-control', 'public, max-age=300').send(legalPage(name, await settings(), (await s.content.all()).pages)));
   app.get('/robots.txt', (req, reply) => reply.type('text/plain').send('User-agent: *\nDisallow: /api/\nDisallow: /admin/\nDisallow: /partner/\n'));
 
   await app.register(fastifyStatic, { root: path.join(serverRoot, 'photos'), prefix: '/photos/', maxAge: '30d', index: false });
   await app.register(fastifyStatic, { root: uploads, prefix: '/uploads/', maxAge: '365d', immutable: true, index: false, decorateReply: false });
   for (const [dir, prefix] of [['admin', '/admin/'], ['partner', '/partner/'], ['customer', '/']]) {
-    const root = path.resolve(serverRoot, '..', dir, 'build/web');
-    if (!fs.existsSync(root)) continue;
+    // server/web holds what is sent along with the server; next to it lie the builds of this computer
+    const root = [path.resolve(serverRoot, '..', dir, 'build/web'), path.resolve(serverRoot, 'web', dir)].find((p) => fs.existsSync(path.join(p, 'index.html')));
+    if (!root) continue;
     await app.register(async (sub) => { await sub.register(fastifyStatic, { root, prefix, decorateReply: false, cacheControl: false, setHeaders: (res, file) => res.header('cache-control', /\.(woff2?|otf|ttf|webp|png|wasm)$/.test(file) ? 'public, max-age=86400' : 'no-cache') }); });
     if (prefix !== '/') app.get(prefix.slice(0, -1), (req, reply) => reply.redirect(prefix));
   }

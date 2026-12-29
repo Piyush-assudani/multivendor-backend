@@ -8,7 +8,7 @@ export const FAULTS = ['customer', 'restaurant', 'rider', 'platform'];
 const OPEN = "('scheduled','placed','accepted','ready','picked')", BUSY = "('accepted','ready','picked')", late = () => new ApiError(409, 'This order has already moved on. Refresh and look again.');
 const WRONG = 8, MIN = 60_000, NEAR = 0.3; // degrees, wider than any delivery distance
 
-export function makeOrders({ db, settings, live }) {
+export function makeOrders({ db, settings, live, growth }) {
   /** One order, with only what this person needs. who: 'customer', 'partner', 'rider' or 'staff'. */
   async function read(id, who, t = db) {
     const o = await t.get(`SELECT o.*, u.name customer, u.phone customer_phone, r.name restaurant, r.phone restaurant_phone, r.image, r.address restaurant_address, r.lat, r.lng, d.name rider, d.phone rider_phone, d.lat rider_lat, d.lng rider_lng, d.stars rider_stars, d.reviews rider_reviews, v.stars, v.text review, v.hidden, v.reply, i.kind issue, i.text issue_text, i.photo issue_photo, i.status issue_status, i.reply issue_reply, i.refund, i.id issue_id, w.name with_name, w.phone with_phone, w.lat with_lat, w.lng with_lng, (SELECT COALESCE(sum(a.amount), 0)::int FROM adjustments a WHERE a.order_id = o.id AND a.restaurant_id IS NOT NULL) kitchen_fix
@@ -175,7 +175,7 @@ export function makeOrders({ db, settings, live }) {
       if (!actor) mineAs(o, riderId);
       if (!['accepted', 'ready'].includes(o.status)) throw new ApiError(409, 'The food is already with the rider');
       await t.run('UPDATE orders SET rider_id = NULL WHERE id = $1', id);
-      await t.run('INSERT INTO declined (order_id, rider_id) VALUES ($1,$2) ON CONFLICT DO NOTHING', id, o.rider_id);
+      await t.run('INSERT INTO declined (order_id, rider_id) SELECT id, $2 FROM orders WHERE id = $1 ON CONFLICT DO NOTHING', id, o.rider_id);
       await mark(t, id, 'released', `${actor ?? 'Rider'}: ${reason}`);
       live.to('rider', o.rider_id, 'order', { id });
     });
@@ -206,13 +206,16 @@ export function makeOrders({ db, settings, live }) {
     if (code !== mine.code) bad('That code is not right. Ask the customer for the 4-digit code in their app.');
     const upiRef = upi && mine.total ? check.text(ref, 'UPI reference', { max: 40 }).replace(/\s/g, '') : '';
     if (upi && mine.total && !/^\d{12}$/.test(upiRef)) { await unlock(id, 1); bad('Type the 12-digit UPI reference from the customer\'s phone'); }
+    let tell = [];
     await move(id, 'delivered', 'Rider', async (o, t) => {
       mineAs(o, riderId);
       if (o.status !== 'picked') throw late();
+      tell = await growth.delivered(t, o);
       await t.run('UPDATE restaurants SET sold = sold + 1 WHERE id = $1', o.restaurant_id);
       await t.run('UPDATE dishes d SET sold = sold + x.n FROM (SELECT dish_id, sum(qty)::int n FROM order_items WHERE order_id = $1 GROUP BY 1) x WHERE d.id = x.dish_id', id);
       return { delivered_at: now(), cash_taken: o.total, upi_ref: upiRef, upi_state: upiRef ? 'open' : '' };
     }).catch(async (e) => { if (e.code === '23505') { await unlock(id, 1); bad('This UPI reference was already used for another order'); } throw e; });
+    for (const [kind, person, title, text] of tell) await notify(db, kind, person, title, text, id);
   }
   /** The right code with something else missing does not count as a guess; the office can also clear the count. */
   async function unlock(id, by) { if (!(await db.run('UPDATE orders SET wrong_codes = GREATEST(0, wrong_codes - $2::int) WHERE id = $1', id, by ?? 1_000_000))) missing('This order was not found'); }

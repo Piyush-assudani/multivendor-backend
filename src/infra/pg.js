@@ -20,8 +20,10 @@ export function openPg(url, { max = 20 } = {}) {
   if (!u.username) u.username = os.userInfo().username;
   const pool = new pg.Pool({ connectionString: String(u), max, statement_timeout: 15000, idle_in_transaction_session_timeout: 20000, connectionTimeoutMillis: 5000 });
   pool.on('error', (e) => console.error('PostgreSQL connection lost:', e.message));
+  // two people can lock each other out for a moment; PostgreSQL then stops one of them and undoes its statement, so it is safe to say it again
+  const again = { query: async (sql, p) => { for (let n = 1; ; n++) { try { return await pool.query(sql, p); } catch (e) { if (!['40P01', '40001'].includes(e.code) || n > 3) throw e; await new Promise((r) => { setTimeout(r, 10 * n + Math.random() * 30); }); } } } };
   return {
-    ...wrap(pool), pool, url: String(u),
+    ...wrap(again), pool, url: String(u),
     /** Runs fn in one transaction. Deadlocks are retried, so fn must not have side effects outside the database. */
     async tx(fn) {
       for (let attempt = 1; ; attempt++) {
@@ -58,7 +60,7 @@ export async function migrate(db) {
     await t.run('SELECT pg_advisory_xact_lock(727001)');
     await t.run('CREATE TABLE IF NOT EXISTS migrations (name text PRIMARY KEY, at timestamptz NOT NULL DEFAULT now())');
     const dir = path.join(serverRoot, 'migrations');
-    for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.sql')).sort()) {
+    for (const f of fs.readdirSync(dir).filter((x) => /^\d{3}_\w+\.sql$/.test(x)).sort()) {
       if (await t.get('SELECT 1 FROM migrations WHERE name = $1', f)) continue;
       await t.run(fs.readFileSync(path.join(dir, f), 'utf8'));
       await t.run('INSERT INTO migrations (name) VALUES ($1)', f);

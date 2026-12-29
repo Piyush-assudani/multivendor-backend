@@ -6,7 +6,7 @@ import os from 'node:os';
 export const serverRoot = path.resolve(import.meta.dirname, '..');
 
 /** Raise it with every release. Saved answers of another version are never read. */
-export const version = '4.0.0';
+export const version = '4.3.0';
 
 export function loadConfig(over = {}) {
   const envPath = path.join(serverRoot, '.env');
@@ -27,7 +27,7 @@ export function loadConfig(over = {}) {
   const host = e.HOST || '127.0.0.1';
   if (otpMode === 'dev' && host !== '127.0.0.1' && host !== 'localhost') console.warn('OTP_MODE=dev shows login codes to everyone who can reach this server. Only for testing on your own Wi-Fi.');
   return {
-    review, mapTiles: e.MAP_TILES || 'https://tile.openstreetmap.org', whatsapp, production, port: Number(e.PORT || 4050), host: e.HOST || '127.0.0.1', otpBudget: Number(e.OTP_PER_HOUR || 500), otpPerDay: Number(e.OTP_PER_DAY || 2000), version, cacheSeconds: Number(e.CACHE_SECONDS ?? 15),
+    devPhones: (e.DEV_PHONES || '').split(',').map((s) => s.trim()).filter(Boolean), adminIps: (e.ADMIN_IPS || '').split(',').map((s) => s.trim()).filter(Boolean), review, mapTiles: e.MAP_TILES || 'https://tile.openstreetmap.org', whatsapp, production, port: Number(e.PORT || 4050), host: e.HOST || '127.0.0.1', otpBudget: Number(e.OTP_PER_HOUR || 500), otpPerDay: Number(e.OTP_PER_DAY || 2000), version, cacheSeconds: Number(e.CACHE_SECONDS ?? 15),
     workers: Math.max(1, Number(e.WORKERS || (production ? Math.min(4, os.availableParallelism()) : 1))), dbPool: Number(e.DB_POOL || 10), guestLimit: Number(e.GUEST_LIMIT || 1200), trustProxy: Number(e.TRUST_PROXY || 0) || false,
     databaseUrl: e.DATABASE_URL || 'postgres://127.0.0.1:5432/jhatpat_food', redisUrl: e.REDIS_URL || 'redis://127.0.0.1:6379/7',
     prefix: e.APP_PREFIX || 'jhatpat_food',

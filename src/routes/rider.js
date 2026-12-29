@@ -3,7 +3,7 @@ import { ApiError, missing } from '../lib/errors.js';
 import { spot, upi } from '../modules/settings.js';
 
 /** The rider side of the partner app. */
-export default function ({ auth, removePaper, app, on, db, redis, sessions, live, settings, orders, money, stepped, notices, why, ownPaper }) {
+export default function ({ growth, auth, removePaper, app, on, db, redis, sessions, live, settings, orders, money, stepped, notices, why, ownPaper }) {
   const BUSY = "rider_id = $1 AND status IN ('accepted','ready','picked')";
   const rider = async (id) => {
     const d = await db.get('SELECT * FROM riders WHERE id = $1', id) ?? missing(), s = await settings(), now = await db.get(`SELECT id FROM orders WHERE ${BUSY}`, id);
@@ -26,7 +26,7 @@ export default function ({ auth, removePaper, app, on, db, redis, sessions, live
       if (await t.get(`SELECT 1 FROM orders WHERE ${BUSY}`, x.id)) throw new ApiError(409, 'Finish your order first');
       if ((await money.statement('rider', x.id)).due.amount) throw new ApiError(409, 'Settle your money with the office first');
       await t.run("UPDATE riders SET phone = 'deleted-' || id, name = 'Former rider', plate = '', licence = '', upi = '', paper = '', lat = NULL, lng = NULL, online = false, status = 'paused', reason = 'Account deleted' WHERE id = $1", x.id);
-      await t.run("DELETE FROM notices WHERE kind = 'rider' AND person_id = $1", x.id);
+      await t.run("DELETE FROM notices WHERE kind = 'rider' AND person_id = $1", x.id); await t.run("DELETE FROM chat WHERE room = $1 OR (kind = 'rider' AND person_id = $2)", `help:rider:${x.id}`, x.id);
       return d.paper;
     });
     await removePaper(paper); await auth.kick('rider', x.id);
@@ -51,5 +51,6 @@ export default function ({ auth, removePaper, app, on, db, redis, sessions, live
   on('POST', '/api/rider/orders/:id/problem', 'rider', stepped(({ x, id, body }) => orders.problem(x.id, id, why(body))));
   on('POST', '/api/rider/orders/:id/collected', 'rider', stepped(({ x, id }) => orders.collected(x.id, id)));
   on('GET', '/api/rider/notices', 'rider', notices('rider', 'riders'));
+  on('GET', '/api/rider/today', 'rider', ({ x }) => growth.today(x.id));
   on('GET', '/api/rider/money', 'rider', ({ x }) => money.statement('rider', x.id));
 }

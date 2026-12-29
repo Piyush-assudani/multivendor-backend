@@ -11,12 +11,13 @@ export function makeContext(app, s, uploads) {
 
   /** access: 'open', 'customer', 'partner', 'rider', 'office' (any office login) or the name of one permission from the table permissions. */
   const on = (method, url, access, fn) => app.route({ method, url, handler: async (req, reply) => {
-    const x = req.session, id = req.params?.id === undefined ? undefined : /^\d{1,15}$/.test(req.params.id) ? Number(req.params.id) : missing();
+    const x = req.session;
     if (['customer', 'partner', 'rider'].includes(access)) { if (x?.kind !== access) throw new ApiError(401, 'Log in to continue'); } else if (access !== 'open') {
       if (x?.kind !== 'staff') throw new ApiError(401, 'Log in again');
       if (x.mustChange && !['/api/admin/password', '/api/admin/me', '/api/admin/logout'].includes(req.url)) throw new ApiError(403, 'Choose your own password first');
       if (access !== 'office' && !(await roles.may(x.role, access))) throw new ApiError(403, 'Your login cannot do this');
     }
+    const id = req.params?.id === undefined ? undefined : /^\d{1,15}$/.test(req.params.id) ? Number(req.params.id) : missing(); // only after the login, so a stranger learns nothing
     const body = req.body ?? {};
     if (typeof body !== 'object' || Array.isArray(body)) bad('The request was not valid');
     const note = (action, entity, entityId, summary, change) => audit({ actor: x.name, action, entity, entityId, summary, change, ip: req.ip });

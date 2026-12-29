@@ -4,20 +4,23 @@ import { ApiError, bad, missing } from '../lib/errors.js';
 import { spot } from '../modules/settings.js';
 
 /** The customer app. */
-export default function ({ app, on, db, redis, sessions, settings, auth, restaurants, orders, ticket, own, notices, upload }) {
+export default function ({ content, growth, app, on, db, redis, sessions, settings, auth, restaurants, orders, ticket, own, notices, upload }) {
   const me = (x) => (x?.kind === 'customer' ? x.id : null);
   on('GET', '/api/home', 'open', ({ q, x }) => restaurants.home(q, me(x)));
   on('GET', '/api/favorites', 'customer', ({ q, x }) => restaurants.saved(q, x.id));
   on('GET', '/api/restaurants', 'open', ({ q }) => restaurants.list(q));
   on('GET', '/api/restaurants/:id', 'open', ({ id, q, x }) => restaurants.detail(id, q, me(x)));
+  on('GET', '/api/explore', 'open', async ({ q, ip }) => { await redis.limit(`search:${ip}`, 600, 60_000); return restaurants.explore(q); });
   on('GET', '/api/search', 'open', ({ q }) => restaurants.search(q));
-  on('POST', '/api/quote', 'open', async ({ body, x }) => (await quote(db, await settings(), body, x?.kind === 'customer' ? x.id : null)).public);
+  on('POST', '/api/quote', 'open', async ({ body, x }) => (await quote(db, await settings(), body, x?.kind === 'customer' ? x.id : null, { suggest: (await content.all()).features.suggest })).public);
   const address = (a) => ({ id: a.id, label: a.label, name: a.name, phone: a.phone, line1: a.line1, area: a.area, landmark: a.landmark, lat: a.lat, lng: a.lng });
   on('GET', '/api/me', 'customer', async ({ x }) => {
     await sessions.keep(x.hash, 60 * 86400);
     const [u, addresses, fav, wallet, unread] = await Promise.all([db.get('SELECT * FROM users WHERE id = $1', x.id), db.all('SELECT * FROM addresses WHERE user_id = $1 ORDER BY id DESC', x.id), db.all('SELECT restaurant_id id FROM favorites WHERE user_id = $1', x.id), orders.walletOf(db, x.id), db.get("SELECT count(*) n FROM notices n, users u WHERE u.id = $1 AND n.kind = 'customer' AND (n.person_id = u.id OR (n.person_id IS NULL AND n.at > u.created_at)) AND n.at > u.notices_seen_at", x.id)]);
     return { id: u.id, phone: u.phone, name: u.name, wallet, unread: unread.n, addresses: addresses.map(address), favorites: fav.map((f) => f.id) };
   });
+  on('GET', '/api/invite', 'customer', ({ x }) => growth.invite(x.id));
+  on('POST', '/api/invite', 'customer', ({ x, body }) => growth.accept(x.id, body));
   on('PUT', '/api/me', 'customer', async ({ x, body }) => { const name = check.text(body.name, 'your name', { min: 1, max: 60 }); await db.run('UPDATE users SET name = $2 WHERE id = $1', x.id, name); return { name }; });
   on('GET', '/api/notices', 'customer', notices('customer', 'users'));
   on('GET', '/api/wallet', 'customer', async ({ x }) => ({ amount: await orders.walletOf(db, x.id), lines: await db.all('SELECT amount, reason, order_id "orderId", at FROM wallet WHERE user_id = $1 ORDER BY id DESC LIMIT 100', x.id) }));
@@ -31,7 +34,7 @@ export default function ({ app, on, db, redis, sessions, settings, auth, restaur
       await t.run('INSERT INTO gone (phone_mac, refused, ordered) VALUES ($1,$2,$3) ON CONFLICT (phone_mac) DO UPDATE SET refused = excluded.refused, ordered = excluded.ordered', await auth.phoneMac(u.phone), u.refused + past.refused, u.ordered || !!past.ordered);
       if (left) await t.run("INSERT INTO wallet (user_id, amount, kind, reason) VALUES ($1,$2,'closed','Account deleted')", x.id, -left);
       for (const w of ['addresses', 'favorites']) await t.run(`DELETE FROM ${w} WHERE user_id = $1`, x.id);
-      await t.run("DELETE FROM notices WHERE kind = 'customer' AND person_id = $1", x.id);
+      await t.run("DELETE FROM notices WHERE kind = 'customer' AND person_id = $1", x.id); await t.run("DELETE FROM chat WHERE room = $1 OR (kind = 'customer' AND person_id = $2)", `help:customer:${x.id}`, x.id); await t.run('UPDATE users SET invite_code = NULL WHERE id = $1', x.id);
       await t.run(`UPDATE orders SET note = '', address = jsonb_build_object('name', 'Deleted', 'phone', '', 'line1', '', 'landmark', '', 'label', '', 'area', address->>'area', 'lat', round((address->>'lat')::numeric, 2), 'lng', round((address->>'lng')::numeric, 2)) WHERE user_id = $1`, x.id);
       await t.run("UPDATE issues SET text = '', photo = '', reply = CASE WHEN status = 'open' THEN 'The customer deleted the account' ELSE reply END, closed_at = COALESCE(closed_at, now()), status = 'closed' WHERE user_id = $1", x.id);
       await t.run("UPDATE reviews SET text = '' WHERE user_id = $1", x.id);

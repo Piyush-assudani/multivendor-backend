@@ -4,11 +4,14 @@ import { ApiError, missing } from '../lib/errors.js';
 import { upi } from '../modules/settings.js';
 
 /** The admin panel. The third word of every line is the permission it needs. */
-export default function ({ config, guard, errors, on, db, sessions, live, settings, auth, restaurants, orders, money, admin, roles, ticket, why }) {
+export default function ({ content, chat, upload, config, guard, errors, on, db, sessions, live, settings, auth, restaurants, orders, money, admin, roles, ticket, why }) {
   on('POST', '/api/admin/login', 'open', ({ body, ip }) => auth.staffLogin(body, ip));
-  on('GET', '/api/admin/me', 'office', async ({ x }) => ({ ...auth.me(x), mustChange: !!x.mustChange, rights: await roles.rights(x.role), title: (await db.get('SELECT title FROM roles WHERE name = $1', x.role))?.title, shop: (await settings()).appName }));
+  on('GET', '/api/admin/me', 'office', async ({ x }) => ({ ...auth.me(x), mustChange: !!x.mustChange, rights: await roles.rights(x.role), title: (await db.get('SELECT title FROM roles WHERE name = $1', x.role))?.title, twoSteps: !!(await db.get("SELECT totp_secret <> '' t FROM staff WHERE id = $1", x.id))?.t, shop: (await settings()).appName }));
   on('POST', '/api/admin/logout', 'office', async ({ x }) => { await sessions.end(x.hash); live.cut(`session:${x.hash}`); });
   on('POST', '/api/admin/password', 'office', async ({ x, body, note }) => { await auth.changePassword(x, body); await note('changed the password', 'staff', x.id); });
+  on('POST', '/api/admin/two/start', 'office', ({ x }) => auth.twoStart(x));
+  on('POST', '/api/admin/two/on', 'office', async ({ x, body, note }) => { await auth.twoOn(x, body); await note('turned the second step on', 'staff', x.id); });
+  on('POST', '/api/admin/two/off', 'office', async ({ x, body, note }) => { await auth.twoOff(x, body); await note('turned the second step off', 'staff', x.id); });
   on('GET', '/api/admin/dashboard', 'office', async ({ x }) => admin.dashboard(await roles.may(x.role, 'money')));
   on('GET', '/api/admin/map', 'orders', () => admin.map());
   on('GET', '/api/admin/orders', 'orders', ({ q }) => admin.orderList(q));
@@ -49,14 +52,20 @@ export default function ({ config, guard, errors, on, db, sessions, live, settin
   on('POST', '/api/admin/coupons', 'offers', async ({ body, note }) => { const c = await admin.coupons.save(null, body); await note('added', 'coupon', c.id, c.code); return c; });
   on('PUT', '/api/admin/coupons/:id', 'offers', async ({ id, body, note }) => { const c = await admin.coupons.save(id, body); await note('changed', 'coupon', id, c.code); return c; });
   on('GET', '/api/admin/roles', 'staff', () => roles.list());
-  on('POST', '/api/admin/roles', 'staff', async ({ body, note }) => { const r = await roles.save(null, body); await note('added a role', 'role', r.name, r.rights.join(', ')); return r; });
-  on('PUT', '/api/admin/roles/:name', 'staff', async ({ req, body, note }) => { const r = await roles.save(req.params.name, body); await note('changed a role', 'role', r.name, r.rights.join(', ')); return r; });
+  on('POST', '/api/admin/roles', 'staff', async ({ x, body, note }) => { const r = await roles.save(null, body, x.role); await note('added a role', 'role', r.name, r.rights.join(', ')); return r; });
+  on('PUT', '/api/admin/roles/:name', 'staff', async ({ x, req, body, note }) => { const r = await roles.save(req.params.name, body, x.role); await note('changed a role', 'role', r.name, r.rights.join(', ')); return r; });
   on('DELETE', '/api/admin/roles/:name', 'staff', async ({ req, note }) => { await roles.remove(req.params.name); await note('deleted a role', 'role', req.params.name); });
   on('GET', '/api/admin/system', 'system', async () => ({ version: config.version, process: guard.state(), errors: await errors.list(), size: (await db.get('SELECT pg_size_pretty(pg_database_size(current_database())) s')).s, backup: await db.get("SELECT value FROM settings WHERE key = 'backup'").then((r) => r?.value ?? null) }));
   on('POST', '/api/admin/system/done', 'system', async ({ body }) => { await errors.done(String(body.hash ?? '')); });
   on('GET', '/api/admin/staff', 'staff', async () => ({ staff: await admin.staff.list() }));
   on('POST', '/api/admin/staff', 'staff', async ({ body, x, note }) => { const r = await admin.staff.save(null, body, x); await note('added a login', 'staff', r.id, `${r.name} (${r.role})`); return r; });
   on('PUT', '/api/admin/staff/:id', 'staff', async ({ id, body, x, note }) => { const r = await admin.staff.save(id, body, x); await note(body.resetPassword ? 'reset a password' : 'changed a login', 'staff', id, `${r.name} (${r.role})`); return r; });
+  on('POST', '/api/admin/uploads', 'office', upload);
+  on('GET', '/api/admin/content', 'settings', () => content.all());
+  on('PUT', '/api/admin/content', 'settings', async ({ body, note }) => { const c = await content.save(body); await note('changed the apps', 'content', '', Object.keys(body).join(', ')); return c; });
+  on('GET', '/api/admin/chats', 'issues', () => chat.list());
+  on('GET', '/api/admin/chats/:kind/:id', 'issues', ({ req, id }) => chat.open(req.params.kind, id));
+  on('POST', '/api/admin/chats/:kind/:id', 'issues', ({ req, id, x, body }) => chat.answer(req.params.kind, id, x.id, body));
   on('GET', '/api/admin/settings', 'settings', () => settings());
   on('PUT', '/api/admin/settings', 'settings', async ({ body, note }) => { const before = await settings(), r = await admin.saveSettings(body); await note('changed', 'settings', '', '', { before, after: r }); return r; });
   on('GET', '/api/admin/audit', 'audit', ({ q }) => admin.audit(q));

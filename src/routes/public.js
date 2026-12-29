@@ -4,10 +4,12 @@ import { Readable } from 'node:stream';
 import { ApiError, missing } from '../lib/errors.js';
 import { check } from '../lib/check.js';
 import { publicSettings } from '../modules/settings.js';
+import { legalText } from '../modules/legal.js';
 import { billPage, slipPage } from '../modules/bill.js';
 
 /** For everybody: health, settings, logging in, private pictures and one-time links. */
-export default function ({ papers, guard, errors, app, on, config, db, redis, sessions, live, settings, auth, restaurants, orders, money, roles, ticket }) {
+export default function ({ content, chat, papers, guard, errors, app, on, config, db, redis, sessions, live, settings, auth, restaurants, orders, money, roles, ticket }) {
+  const talk = (req, kind, what) => { if (req.session?.kind !== kind) throw new ApiError(401, 'Log in to continue'); const b = req.body; return chat[what](req.session, String(req.params.room), b && typeof b === 'object' && !Array.isArray(b) ? b : {}); };
   app.get('/api/papers/:file', async (req, reply) => {
     const x = req.session, file = req.params.file, name = `/papers/${file.replace(/-s\.webp$/, '.webp')}`; if (!/^[\w-]+\.webp$/.test(file)) missing();
     const mine = x && { partner: 'restaurants', rider: 'riders' }[x.kind];
@@ -21,6 +23,12 @@ export default function ({ papers, guard, errors, app, on, config, db, redis, se
   /** Crashes of the apps. Anybody can send this, so it is short, counted and never trusted. */
   on('POST', '/api/client-error', 'open', async ({ body, ip }) => { await redis.limit(`crash:${ip}`, 20, 3600_000); await errors.add(check.one(body.app, ['customer', 'partner', 'admin'], 'Unknown app'), String(body.message ?? '').slice(0, 300), String(body.stack ?? '').slice(0, 3000), String(body.version ?? '').slice(0, 30)); });
   on('GET', '/api/settings', 'open', async () => publicSettings(await settings(), config.otpMode));
+  on('GET', '/api/content/customer', 'open', () => content.forApp('customer'));
+  on('GET', '/api/content/partner', 'open', () => content.forApp('partner'));
+  /** The legal pages as text, so the apps show them on a page of their own. */
+  on('GET', '/api/pages/:name', 'open', async ({ req }) => legalText(req.params.name, await settings(), (await content.all()).pages) ?? missing());
+  // the same messages for everybody, each behind the login of its own app
+  for (const [kind, at] of [['customer', '/api/chat'], ['partner', '/api/partner/chat'], ['rider', '/api/rider/chat']]) { app.get(`${at}/:room`, (req) => talk(req, kind, 'read')); app.post(`${at}/:room`, (req) => talk(req, kind, 'write')); }
   on('POST', '/api/auth/otp', 'open', ({ body, ip }) => auth.sendCode(body, ip));
   on('POST', '/api/auth/verify', 'open', ({ body, ip }) => auth.verifyCode(body, ip));
   app.post('/api/auth/logout', async (req) => { if (req.session) { await sessions.end(req.session.hash); live.cut(`session:${req.session.hash}`); } return { ok: true }; });

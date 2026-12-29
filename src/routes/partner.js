@@ -8,6 +8,8 @@ export default function ({ auth, app, on, db, sessions, live, restaurants, order
   on('DELETE', '/api/partner/me', 'partner', async ({ x }) => { await restaurants.leave(x.id); await auth.kick('partner', x.id); });
   on('PUT', '/api/partner/me', 'partner', async ({ x, body }) => { const r = await restaurants.saveMine(x.id, body); if (r.status === 'pending') live.staff('applied', { kind: 'restaurant', name: r.name }); return r; });
   on('POST', '/api/partner/open', 'partner', ({ x, body }) => restaurants.setOpen(x.id, body));
+  on('POST', '/api/partner/rush', 'partner', ({ x, body }) => restaurants.setRush(x.id, body));
+  on('PATCH', '/api/partner/sections/:id', 'partner', ({ x, id, body }) => restaurants.sectionOn(x.id, id, body.available));
   on('POST', '/api/partner/uploads', 'partner', upload);
   on('POST', '/api/partner/papers', 'partner', ownPaper);
   on('GET', '/api/partner/menu', 'partner', async ({ x }) => ({ sections: await restaurants.menu(x.id) }));

@@ -1,0 +1,26 @@
+{
+  "about": "Pictures of dishes and restaurants made out of the 3D icons. from: numbers of demo/photos.json. tone: colour of the table. A picture somebody makes for one dish always comes first.",
+  "scenes": [
+    {"name":"paneer","from":[1],"tone":"#ffd9a8"},
+    {"name":"biryani","from":[6],"tone":"#f6dfa4"},
+    {"name":"dosa","from":[4],"tone":"#ffd8b0"},
+    {"name":"pizza","from":[7],"tone":"#ffc9b3"},
+    {"name":"burger","from":[8],"tone":"#ffdc8f"},
+    {"name":"burger-coffee","from":[8,17],"tone":"#ffdc8f"},
+    {"name":"noodles","from":[5],"tone":"#ffcbb8"},
+    {"name":"khaman","from":[3],"tone":"#d5e8b8"},
+    {"name":"baati","from":[2],"tone":"#f5d7b2"},
+    {"name":"khaman-baati","from":[3,2],"tone":"#d5e8b8"},
+    {"name":"roll","from":[9],"tone":"#d8e6bd"},
+    {"name":"gulab","from":[14],"tone":"#ffd0d4"},
+    {"name":"sandwich","from":[13],"tone":"#cfe8d2"},
+    {"name":"sandwich-coffee","from":[13,17],"tone":"#cfe8d2"},
+    {"name":"cold-coffee","from":[17],"tone":"#e9d6c4"},
+    {"name":"street","from":[10],"tone":"#ffe0a3"},
+    {"name":"thali","from":[11],"tone":"#d9e6c4"},
+    {"name":"momos","from":[12],"tone":"#ffd3c2"},
+    {"name":"ice-cream","from":[15],"tone":"#ffd0df"},
+    {"name":"cake","from":[16],"tone":"#ffd0d4"},
+    {"name":"salad","from":[18],"tone":"#d3ecc8"}
+  ]
+}

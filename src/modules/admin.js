@@ -8,7 +8,7 @@ import { couponOut, saveCoupon } from './restaurants.js';
 const IST = "AT TIME ZONE 'Asia/Kolkata'", TODAY = `(now() ${IST})::date`;
 const STATUS = ['pending', 'live', 'paused', 'rejected', 'draft'];
 
-export function makeAdmin({ db, redis, live, auth, settings, restaurants, orders }) {
+export function makeAdmin({ db, redis, live, auth, settings, restaurants, orders, roles, chat }) {
   /** One page of a list: { [key], total, page, size } */
   async function page(q, key, sql, where, params, order, out = (r) => r) {
     const size = check.num(q.size, 50, { min: 1, max: 100 }), at = check.num(q.page, 1, { min: 1, max: 10000 }), w = where.length ? `WHERE ${where.join(' AND ')}` : '';
@@ -29,7 +29,7 @@ export function makeAdmin({ db, redis, live, auth, settings, restaurants, orders
       orders.attention(),
     ]);
     if (!money) for (const d of days) { delete d.sales; delete d.kept; }
-    return { now, days, top: money ? top : top.map(({ sales, ...r }) => r), waiting, dishes, attention };
+    return { now, days, top: money ? top : top.map(({ sales, ...r }) => r), waiting: { ...waiting, chats: await chat.waiting() }, dishes, attention };
   }
 
   const orderList = (q) => {
@@ -66,15 +66,17 @@ export function makeAdmin({ db, redis, live, auth, settings, restaurants, orders
     },
   });
 
-  const staffOut = (s) => ({ id: s.id, name: s.name, email: s.email, role: s.role, active: s.active, lastLoginAt: s.last_login_at });
+  const staffOut = (s) => ({ id: s.id, name: s.name, email: s.email, role: s.role, active: s.active, lastLoginAt: s.last_login_at, twoSteps: s.totp_secret !== '' });
   const staff = {
     list: async () => (await db.all('SELECT * FROM staff ORDER BY id')).map(staffOut),
     async save(id, b, me) {
       const name = check.text(b.name, 'a name', { min: 1, max: 60 }), email = check.email(b.email), role = check.text(b.role, 'a role', { min: 2, max: 30 }), active = b.active !== false;
       if (id === me.id && (!active || role !== 'owner')) bad('You cannot take away your own access');
+      // whoever may make logins still cannot make, change or take over an owner, or hand out more than they have
+      if (me.role !== 'owner') { const old = id && (await db.get('SELECT role FROM staff WHERE id = $1', id))?.role, mine = await roles.rights(me.role); if (old === 'owner' || role === 'owner' || (await Promise.all([role, old].filter(Boolean).map((r) => roles.rights(r)))).flat().some((r) => !mine.includes(r))) throw new ApiError(403, 'Only an owner can do this'); }
       const password = !id || b.resetPassword ? tempPassword() : null, hash = password && await hashPassword(password);
       try {
-        const s = id ? await db.get('UPDATE staff SET name=$2, email=$3, role=$4, active=$5, password_hash=COALESCE($6, password_hash), must_change = must_change OR $6 IS NOT NULL WHERE id=$1 RETURNING *', id, name, email, role, active, hash) : await db.get('INSERT INTO staff (name, email, role, active, password_hash, must_change) VALUES ($1,$2,$3,$4,$5,true) RETURNING *', name, email, role, active, hash);
+        const s = id ? await db.get('UPDATE staff SET name=$2, email=$3, role=$4, active=$5, password_hash=COALESCE($6, password_hash), totp_secret = CASE WHEN $6::text IS NULL THEN totp_secret ELSE \'\' END, must_change = must_change OR $6 IS NOT NULL WHERE id=$1 RETURNING *', id, name, email, role, active, hash) : await db.get('INSERT INTO staff (name, email, role, active, password_hash, must_change) VALUES ($1,$2,$3,$4,$5,true) RETURNING *', name, email, role, active, hash);
         if (!s) missing();
         if (id && id !== me.id) await auth.kick('staff', id); // a changed role counts at once
         return { ...staffOut(s), ...(password ? { password } : {}) };
