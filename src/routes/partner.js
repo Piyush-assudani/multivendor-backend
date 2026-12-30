@@ -3,7 +3,7 @@ import { missing } from '../lib/errors.js';
 import { couponOut, saveCoupon } from '../modules/restaurants.js';
 
 /** The restaurant side of the partner app. */
-export default function ({ auth, app, on, db, sessions, live, restaurants, orders, money, ticket, own, stepped, notices, upload, ownPaper }) {
+export default function ({ auth, intelligence, app, on, db, sessions, live, restaurants, orders, money, ticket, own, stepped, notices, upload, ownPaper }) {
   on('GET', '/api/partner/me', 'partner', async ({ x }) => { await sessions.keep(x.hash, 60 * 86400); return restaurants.mine(x.id); });
   on('DELETE', '/api/partner/me', 'partner', async ({ x }) => { await restaurants.leave(x.id); await auth.kick('partner', x.id); });
   on('PUT', '/api/partner/me', 'partner', async ({ x, body }) => { const r = await restaurants.saveMine(x.id, body); if (r.status === 'pending') live.staff('applied', { kind: 'restaurant', name: r.name }); return r; });
@@ -22,6 +22,7 @@ export default function ({ auth, app, on, db, sessions, live, restaurants, order
   on('PATCH', '/api/partner/dishes/:id', 'partner', ({ x, id, body }) => restaurants.setAvailable(x.id, id, body.available, body.hours));
   on('POST', '/api/partner/dishes/sort', 'partner', ({ x, body }) => restaurants.sortDishes(x.id, body));
   on('GET', '/api/partner/numbers', 'partner', ({ x }) => restaurants.numbers(x.id));
+  on('GET', '/api/partner/insights', 'partner', ({ x }) => intelligence.partnerInsights(x.id));
   on('DELETE', '/api/partner/dishes/:id', 'partner', ({ x, id }) => restaurants.removeDish(x.id, id));
   on('GET', '/api/partner/orders', 'partner', async ({ x, q }) => {
     const rows = q.past === '1' ? await db.list('orders', { restaurant_id: x.id, status: { $in: ['picked', 'delivered', 'cancelled'] }, id: { $lt: check.num(q.before, Number.MAX_SAFE_INTEGER) } }, { sort: { id: -1 }, limit: 30, project: { _id: 1 } }) : await db.list('orders', { restaurant_id: x.id, status: { $in: ['placed', 'accepted', 'ready'] } }, { sort: { id: 1 }, limit: 80, project: { _id: 1 } });

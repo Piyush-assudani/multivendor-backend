@@ -24,7 +24,7 @@ const down = (e) => ['MaxRetriesPerRequestError'].includes(e.name) || ['ECONNREF
 
 /** Puts the server together: safety headers, limits, errors, routes, pictures and the web versions of the apps. */
 export async function createApp(s) {
-  const { config, db, redis, sessions, settings, orders, restaurants, news, errors } = s;
+  const { config, db, redis, sessions, settings, orders, restaurants, news, errors, intelligence } = s;
   const MAPS = config.mapTiles, guard = makeGuard(db), uploads = path.join(config.dataDir, 'uploads');
   fs.mkdirSync(uploads, { recursive: true });
   const app = Fastify({
@@ -97,7 +97,7 @@ export async function createApp(s) {
   app.setNotFoundHandler((req, reply) => reply.code(404).send({ error: 'Not found' }));
 
   const rt = attachRealtime(app.server, redis, sessions);
-  const sweeper = config.sweep === false ? null : setInterval(() => Promise.all([orders.sweep(), restaurants.bringBack(), news.sweep()]).catch((e) => { console.error('Sweep:', e.message); if (!down(e)) errors.add('sweep', e.message, e.stack, config.version); }), 15_000);
+  const sweeper = config.sweep === false ? null : setInterval(() => Promise.all([orders.sweep(), restaurants.bringBack(), news.sweep(), intelligence.checkDelays()]).catch((e) => { console.error('Sweep:', e.message); if (!down(e)) errors.add('sweep', e.message, e.stack, config.version); }), 15_000);
   app.addHook('preClose', async () => { clearInterval(sweeper); await rt.close(); });
   return { app };
 }

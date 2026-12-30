@@ -25,6 +25,7 @@ export const START = {
   gone: () => ({ at: now() }), errors: () => ({}), roles: () => ({ builtin: false, rights: [] }),
   chat: () => ({ seen: false, at: now() }), goals_paid: () => ({ at: now() }), nudges: () => ({ at: now() }),
   campaigns: () => ({ text: '', go: 'none', value: '', image: '', sent_at: null, reached: 0, stopped: false, created_at: now() }),
+  device_signals: () => ({ risk: 0, flags: [], shared_accounts: 1, at: now() }),
 };
 /** These get a number of their own, 1, 2, 3. The others bring their id. */
 export const NUMBERED = new Set(['staff', 'users', 'addresses', 'restaurants', 'sections', 'dishes', 'riders', 'coupons', 'payouts', 'orders', 'adjustments', 'wallet', 'issues', 'notices', 'audit_log', 'chat', 'campaigns']);
@@ -82,4 +83,5 @@ export const INDEXES = {
   goals_paid: [[{ rider_id: 1, day: 1 }]],
   nudges: [[{ user_id: 1, at: -1 }]],
   campaigns: [[{ sent_at: 1, stopped: 1, send_at: 1 }]],
+  device_signals: [[{ device_id: 1 }], [{ risk: -1, at: -1 }], [{ person_key: 1 }]],
 };

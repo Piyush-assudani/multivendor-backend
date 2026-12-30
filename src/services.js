@@ -13,6 +13,7 @@ import { makeNews } from './modules/news.js';
 import { makeErrors } from './modules/errors.js';
 import { makeRoles } from './modules/roles.js';
 import { makeAdmin } from './modules/admin.js';
+import { makeIntelligence } from './modules/intelligence.js';
 import { defaultSettings } from './modules/settings.js';
 
 export function makeServices(config) {
@@ -25,5 +26,6 @@ export function makeServices(config) {
   const auth = makeAuth({ config, db, redis, sessions, live, audit }), restaurants = makeRestaurants({ config, db, redis, settings, live, content }), orders = makeOrders({ db, settings, live, growth }), money = makeMoney({ db, live });
   const news = makeNews({ db, redis, live, content, notify: orders.notify });
   const admin = makeAdmin({ db, redis, live, auth, settings, restaurants, orders, roles, chat });
-  return { config, db, redis, cloudinary, sessions, live, settings, audit, auth, restaurants, orders, money, admin, errors, roles, content, growth, chat, news, async close() { redis.client.disconnect(); await db.close(); } };
+  const intelligence = makeIntelligence({ db, redis, live });
+  return { config, db, redis, cloudinary, sessions, live, settings, audit, auth, restaurants, orders, money, admin, errors, roles, content, growth, chat, news, intelligence, async close() { redis.client.disconnect(); await db.close(); } };
 }

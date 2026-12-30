@@ -2,7 +2,7 @@ import { DEMO_PHONES } from './demo.js';
 import { check } from '../lib/check.js';
 import { ApiError, bad, missing } from '../lib/errors.js';
 import { metres as between, openAt, rushOf } from '../lib/time.js';
-import { spot } from './settings.js';
+import { spot, surgeActive } from './settings.js';
 
 function readItems(items) {
   if (!Array.isArray(items) || !items.length) bad('Your cart is empty');
@@ -70,13 +70,14 @@ export async function quote(t, s, body, userId, { lock = false, suggest = false 
   const couponError = !code ? '' : hit ? hit.error ?? '' : 'This code is not valid here', use = hit && !hit.error ? hit : null;
 
   const discount = use?.off ?? 0, byRestaurant = use?.c.restaurant_id ? discount : 0, packing = lines.length ? r.packing_fee : 0;
-  const fullDelivery = at && lines.length ? deliveryFee(s, metres) : 0, freeDelivery = !!use?.freeDelivery || (s.freeDeliveryAbove > 0 && itemTotal >= s.freeDeliveryAbove), delivery = freeDelivery ? 0 : fullDelivery;
+  const surgeOn = !when && surgeActive(s), surge = surgeOn && at && lines.length ? (s.surgeFee || 0) : 0;
+  const fullDelivery = at && lines.length ? deliveryFee(s, metres) : 0, freeDelivery = !!use?.freeDelivery || (s.freeDeliveryAbove > 0 && itemTotal >= s.freeDeliveryAbove), delivery = (freeDelivery ? 0 : fullDelivery) + surge;
   const platform = lines.length ? s.platformFee : 0, tip = check.int(body.tip ?? 0, 'Tip', { max: 500 });
   // GST on food is charged on what the restaurant really gets for it, so only the restaurant's own discount lowers it
   const tax = [{ of: 'Food', on: itemTotal + packing - byRestaurant, rate: s.foodGst }, { of: 'Delivery and platform fee', on: delivery + platform, rate: s.feeGst }].map((x) => ({ ...x, amount: Math.round((x.on * x.rate) / 100) }));
   const gst = tax[0].amount + tax[1].amount, sum = itemTotal + packing - discount + delivery + platform + gst + tip;
   const have = userId ? Math.max(0, await t.sum('wallet', { user_id: userId }, 'amount')) : 0, wallet = body.useWallet ? Math.min(have, sum) : 0, total = sum - wallet;
-  const minutes = r.prep_minutes + (when ? 0 : rushOf(r)) + travelMinutes(metres), soon = when && when < Date.now() + (minutes + 10) * 60_000, far = when && when > Date.now() + 2 * 86400_000;
+  const minutes = r.prep_minutes + (when ? 0 : rushOf(r) + (surgeOn ? (s.surgeMinutes || 0) : 0)) + travelMinutes(metres), soon = when && when < Date.now() + (minutes + 10) * 60_000, far = when && when > Date.now() + 2 * 86400_000;
   const problem = s.production && DEMO_PHONES.has(r.phone) ? 'This is a sample restaurant. You cannot order here yet.' : !s.open ? s.closedMessage : soon ? 'Choose a later time, or order for now' : far ? 'You can order at most two days ahead' : !isOpen ? `${r.name} is closed ${when ? 'at that time' : 'right now'}` : at && metres > s.maxKm * 1000 ? `${r.name} is too far from this address` : itemTotal < r.min_order ? `The smallest order here is ₹${r.min_order}` : '';
   // what goes well with it: small things of the same kitchen that need no choice
   const add = suggest && lines.length ? (await t.list('dishes', { restaurant_id: rid, deleted_at: null, available: true, id: { $nin: asks.map((a) => a.dishId) }, price: { $lte: 200 }, 'options.min': { $not: { $gt: 0 } }, ...(lines.some((l) => l.dish.diet !== 'veg') ? {} : { diet: 'veg' }) }, { sort: { sold: -1, price: 1, id: 1 }, limit: 6 })).map(({ id, name, image, diet, price }) => ({ id, name, image, diet, price })) : [];
@@ -87,7 +88,7 @@ export async function quote(t, s, body, userId, { lock = false, suggest = false 
     public: {
       lines: lines.map((l) => ({ index: l.index, price: l.price, total: l.total })), changes, ...(suggest ? { add } : {}), couponError, problem, metres, minutes, walletHas: have, hours: { opens: r.opens, closes: r.closes, offDays: r.off_days, shut: !r.open },
       coupons: lock ? undefined : tried.filter((x) => !(x.c.first_order && mine?.orders)).map((x) => ({ code: x.c.code, title: x.c.title, error: x.error ?? '', saves: x.error ? 0 : x.freeDelivery ? fullDelivery : x.off })),
-      bill: { itemTotal, packing, discount, coupon: use ? code : '', delivery, fullDelivery, platform, gst, tax, tip, wallet, total },
+      bill: { itemTotal, packing, discount, coupon: use ? code : '', delivery, fullDelivery, ...(surge ? { surge, surgeReason: s.surgeReason || 'High demand' } : {}), platform, gst, tax, tip, wallet, total },
     },
   };
 }

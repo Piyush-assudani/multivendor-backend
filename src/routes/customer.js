@@ -4,7 +4,7 @@ import { ApiError, bad, missing } from '../lib/errors.js';
 import { spot } from '../modules/settings.js';
 
 /** The customer app. */
-export default function ({ live, content, growth, app, on, db, redis, sessions, settings, auth, restaurants, orders, ticket, own, notices, upload }) {
+export default function ({ live, content, growth, intelligence, app, on, db, redis, sessions, settings, auth, restaurants, orders, ticket, own, notices, upload }) {
   const shops = async (l) => new Map((await db.list('restaurants', { id: { $in: [...new Set(l.map((x) => x.restaurant_id))] } }, { project: { name: 1, image: 1 } })).map((r) => [r.id, r]));
   const me = (x) => (x?.kind === 'customer' ? x.id : null);
   on('GET', '/api/home', 'open', ({ q, x }) => restaurants.home(q, me(x)));
@@ -23,6 +23,7 @@ export default function ({ live, content, growth, app, on, db, redis, sessions, 
     return { id: u.id, phone: u.phone, name: u.name, wants: { offers: u.wants_offers, reminders: u.wants_reminders }, wallet, unread, addresses: addresses.map(address), favorites: fav.map((f) => f.restaurant_id) };
   });
   on('GET', '/api/offers', 'open', ({ q, x }) => restaurants.offers(q, me(x)));
+  on('GET', '/api/me/for-you', 'customer', ({ x }) => intelligence.forYou(x.id));
   on('GET', '/api/me/reviews', 'customer', async ({ x }) => { const l = await db.list('reviews', { user_id: x.id }, { sort: { at: -1 }, limit: 100 }), r = await shops(l); return { reviews: l.map((v) => ({ orderId: v.id, restaurantId: v.restaurant_id, restaurant: r.get(v.restaurant_id).name, image: r.get(v.restaurant_id).image, stars: v.stars, text: v.text, reply: v.reply, at: v.at })) }; });
   on('GET', '/api/me/logins', 'customer', async ({ x }) => ({ logins: await sessions.list('customer', x.id, x.hash) }));
   /** Every other phone and browser has to log in again. */

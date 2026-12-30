@@ -7,7 +7,7 @@ import { ApiError, bad, missing } from '../lib/errors.js';
 import { upi } from '../modules/settings.js';
 
 /** The admin panel. The third word of every line is the permission it needs. */
-export default function ({ news, content, chat, upload, config, guard, errors, on, db, cloudinary, sessions, live, settings, auth, restaurants, orders, money, admin, roles, ticket, why }) {
+export default function ({ news, content, chat, upload, config, guard, errors, intelligence, on, db, cloudinary, sessions, live, settings, auth, restaurants, orders, money, admin, roles, ticket, why }) {
   on('POST', '/api/admin/login', 'open', async ({ req, reply, body, ip }) => intoCookie(req, reply, 'staff', auth.STAFF_SECONDS, await auth.staffLogin(body, ip, deviceOf(req))));
   on('GET', '/api/admin/me', 'office', async ({ x }) => ({ ...auth.me(x), mustChange: !!x.mustChange, rights: await roles.rights(x.role), title: (await db.one('roles', { id: x.role }))?.title, twoSteps: !!(await db.one('staff', { id: x.id }))?.totp_secret, shop: (await settings()).appName }));
   on('POST', '/api/admin/logout', 'office', async ({ x, req, reply }) => { dropCookie(req, reply, 'staff'); await sessions.end(x.hash); live.cut(`session:${x.hash}`); });
@@ -51,6 +51,8 @@ export default function ({ news, content, chat, upload, config, guard, errors, o
     await sessions.endAll(kind, id); live.to(kind, id, 'me', {}); await note('changed the login number of', one, id, old.name, { from: `...${old.phone.slice(-3)}`, to: `...${phone.slice(-3)}` }); return { phone };
   });
   on('GET', '/api/admin/restaurants/:id', 'restaurants', async ({ id }) => ({ ...(await restaurants.mine(id)), sections: await admin.menu(id) }));
+  on('GET', '/api/admin/restaurants/:id/insights', 'restaurants', ({ id }) => intelligence.partnerInsights(id));
+  on('GET', '/api/admin/risk', 'customers', ({ q }) => intelligence.riskList(check.num(q.minRisk, 25, { max: 100 })));
   on('PUT', '/api/admin/restaurants/:id', 'restaurants', async ({ id, body, x, note }) => { const old = await restaurants.mine(id); if (body.upi !== old.upi && !(await roles.may(x.role, 'money'))) throw new ApiError(403, 'Only the owner can change where the money goes'); const r = await restaurants.saveMine(id, body, { office: true }), keys = Object.keys(r).filter((k) => typeof r[k] !== 'object' && r[k] !== old[k]); await note('changed', 'restaurant', id, r.name, { before: Object.fromEntries(keys.map((k) => [k, old[k]])), after: Object.fromEntries(keys.map((k) => [k, r[k]])) }); return r; });
   on('POST', '/api/admin/restaurants/:id/commission', 'money', async ({ id, body, note }) => { await admin.setCommission(id, body.percent); await note('changed the commission of', 'restaurant', id, `${body.percent}%`); });
   on('GET', '/api/admin/money', 'money', async () => ({ restaurants: await money.open('restaurant'), riders: await money.open('rider'), upi: await money.upi() }));

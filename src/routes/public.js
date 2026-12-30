@@ -10,7 +10,7 @@ import { legalText } from '../modules/legal.js';
 import { billPage, slipPage } from '../modules/bill.js';
 
 /** For everybody: health, settings, logging in, private pictures and one-time links. */
-export default function ({ content, chat, papers, guard, errors, app, on, config, db, redis, sessions, live, settings, auth, restaurants, orders, money, roles, ticket }) {
+export default function ({ content, chat, papers, guard, errors, intelligence, app, on, config, db, redis, sessions, live, settings, auth, restaurants, orders, money, roles, ticket }) {
   const talk = (req, kind, what) => { if (req.session?.kind !== kind) throw new ApiError(401, 'Log in to continue'); const b = req.body; return chat[what](req.session, String(req.params.room), b && typeof b === 'object' && !Array.isArray(b) ? b : {}); };
   app.get('/api/papers/:file', async (req, reply) => {
     const x = req.session, file = req.params.file, name = `/papers/${file.replace(/-s\.webp$/, '.webp')}`; if (!/^[\w-]+\.webp$/.test(file)) missing();
@@ -24,6 +24,8 @@ export default function ({ content, chat, papers, guard, errors, app, on, config
   on('GET', '/api/ready', 'open', async () => { guard.check(); await db.ping(); return guard.state(); });
   /** Crashes of the apps. Anybody can send this, so it is short, counted and never trusted. */
   on('POST', '/api/client-error', 'open', async ({ body, ip }) => { await redis.limit(`crash:${ip}`, 20, 3600_000); await errors.add(check.one(body.app, ['customer', 'partner', 'admin'], 'Unknown app'), String(body.message ?? '').slice(0, 300), String(body.stack ?? '').slice(0, 3000), String(body.version ?? '').slice(0, 30)); });
+  /** Client device & location telemetry signals (mock GPS, root, VPN, network, UPI apps) for trust & fraud scoring. */
+  on('POST', '/api/telemetry/signals', 'open', async ({ req, body, x, ip }) => { await redis.limit(`signals:${x ? `${x.kind}:${x.id}` : ip}`, 60, 3600_000); return intelligence.recordSignals(x, body, req, ip); });
   on('GET', '/api/settings', 'open', async () => publicSettings(await settings(), config.otpMode));
   on('GET', '/api/content/customer', 'open', () => content.forApp('customer'));
   on('GET', '/api/content/partner', 'open', () => content.forApp('partner'));
