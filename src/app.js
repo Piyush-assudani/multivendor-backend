@@ -36,7 +36,7 @@ export async function createApp(s) {
   });
 
   await app.register(helmet, {
-    contentSecurityPolicy: { useDefaults: false, directives: { defaultSrc: ["'self'"], scriptSrc: ["'self'", "'wasm-unsafe-eval'"], styleSrc: ["'self'", "'unsafe-inline'"], imgSrc: ["'self'", 'data:', 'blob:', 'https://res.cloudinary.com', MAPS], connectSrc: ["'self'", 'https://fonts.gstatic.com', 'blob:', MAPS], fontSrc: ["'self'", 'data:', 'https://fonts.gstatic.com'], workerSrc: ["'self'", 'blob:'], mediaSrc: ["'self'", 'blob:'], frameAncestors: ["'none'"], baseUri: ["'self'"], objectSrc: ["'none'"], formAction: ["'self'"] } },
+    contentSecurityPolicy: { useDefaults: false, directives: { defaultSrc: ["'self'"], scriptSrc: ["'self'", "'wasm-unsafe-eval'"], styleSrc: ["'self'", "'unsafe-inline'"], imgSrc: ["'self'", 'data:', 'blob:', 'https://res.cloudinary.com', MAPS], connectSrc: ["'self'", 'https://fonts.gstatic.com', 'blob:', 'https://res.cloudinary.com', MAPS], fontSrc: ["'self'", 'data:', 'https://fonts.gstatic.com'], workerSrc: ["'self'", 'blob:'], mediaSrc: ["'self'", 'blob:'], frameAncestors: ["'none'"], baseUri: ["'self'"], objectSrc: ["'none'"], formAction: ["'self'"] } },
     crossOriginEmbedderPolicy: false, crossOriginOpenerPolicy: { policy: 'same-origin' }, strictTransportSecurity: config.production, referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
   });
   // No CORS: the web apps come from this same address and phone apps do not need it, so other websites cannot read anything here.

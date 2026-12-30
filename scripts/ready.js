@@ -21,6 +21,9 @@ const s = makeServices(config);
 try {
   await s.db.get('SELECT 1'); await s.redis.client.ping(); yes('Database and Redis answer');
   /@(127\.0\.0\.1|localhost)|\/\/(127\.0\.0\.1|localhost)/.test(config.databaseUrl) || /sslmode=(require|verify)/.test(config.databaseUrl) ? yes('The way to the database is private') : soon('The database is on another machine without sslmode', 'Add ?sslmode=require to DATABASE_URL');
+  const host = new URL(config.databaseUrl).hostname; console.log(`  info  Orders, customers and money are stored in PostgreSQL ${['127.0.0.1', 'localhost'].includes(host) ? 'on this machine' : 'on another machine'}`);
+  if (config.mongoUrl) (await s.mongo.ping()) ? yes('MongoDB answers. It gets a copy of the logs, not orders or customers') : soon('MongoDB does not answer', 'Atlas, Network Access: allow the address of this server');
+  s.cloudinary.enabled ? yes('New pictures go to Cloudinary') : soon('New pictures are stored on this machine', 'Put the CLOUDINARY lines in .env, or back up the data folder');
   console.log('\nOffice'); const owners = await s.db.all("SELECT email, password_hash, must_change, totp_secret FROM staff WHERE active AND role = 'owner'");
   const weak = []; for (const o of owners) for (const p of ['password', 'admin12345', 'jhatpat123', '1234567890', o.email]) if (await checkPassword(p, o.password_hash)) weak.push(o.email); weak.length ? no('An owner has a password that is easy to guess', 'Change it in the panel under Settings') : yes('No simple owner password');
   owners.every((o) => o.totp_secret) ? yes('Owners log in with a second step') : soon('Owners log in without a second step', 'Admin, Settings, "Second step at login"');

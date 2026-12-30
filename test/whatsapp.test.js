@@ -27,5 +27,6 @@ test('when Meta says no, the person is told and the code is dead', async () => {
 });
 test('the server does not start half set up', () => {
   const was = process.env.OTP_MODE; process.env.OTP_MODE = 'whatsapp';
+  process.env.OTP_API_URL = ''; process.env.OTP_API_KEY = ''; // whatever this computer's .env says
   try { assert.throws(() => loadConfig(), /WHATSAPP_TOKEN/); } finally { process.env.OTP_MODE = was; }
 });

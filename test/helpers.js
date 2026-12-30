@@ -11,7 +11,7 @@ import { addSample } from './sample.js';
 /** The whole platform on a database and Redis prefix of its own, so test files can run side by side. */
 export async function start(name, over = {}) {
   if (!/_test\w*$/.test(name)) throw new Error('Tests only run on a _test database');
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'food-')), config = loadConfig({ databaseUrl: `postgres://127.0.0.1:5432/${name}`, redisUrl: 'redis://127.0.0.1:6379/7', prefix: name, dataDir, otpMode: 'dev', production: false, adminEmail: 'owner@test.local', adminPassword: 'test-owner-password', apiLimit: 1e6, guestLimit: 1e6, cacheSeconds: 0, sweep: false, ...over });
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'food-')), config = loadConfig({ databaseUrl: `postgres://127.0.0.1:5432/${name}`, redisUrl: 'redis://127.0.0.1:6379/7', prefix: name, dataDir, mongoUrl: '', cloudinary: null, otpMode: 'dev', production: false, adminEmail: 'owner@test.local', adminPassword: 'test-owner-password', apiLimit: 1e6, guestLimit: 1e6, cacheSeconds: 0, sweep: false, ...over });
   await createDatabase(config.databaseUrl);
   const s = makeServices(config);
   await s.db.run('DROP SCHEMA public CASCADE; CREATE SCHEMA public');
