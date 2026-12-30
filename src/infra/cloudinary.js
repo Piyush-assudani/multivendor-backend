@@ -1,4 +1,6 @@
 import crypto from 'node:crypto';
+import { makeBreaker } from './guard.js';
+import { ApiError } from '../lib/errors.js';
 
 /** Parses CLOUDINARY_URL or individual CLOUDINARY_* env vars. */
 export function parseCloudinaryConfig(e = process.env) {
@@ -29,6 +31,7 @@ export function makeCloudinary(cfg) {
   if (!cfg) return { enabled: false, config: null, async uploadWebp() { return null; }, async destroy() { return false; } };
   const { cloudName, apiKey, apiSecret, folder } = cfg;
   const endpoint = `https://api.cloudinary.com/v1_1/${cloudName}/image/upload`;
+  const breaker = makeBreaker({ failures: 5, restMs: 60_000 });
 
   async function uploadWebp(buf, name, subFolder = 'uploads') {
     const targetFolder = `${folder}/${subFolder}`.replace(/\/+/g, '/');
@@ -43,15 +46,24 @@ export function makeCloudinary(cfg) {
     form.append('overwrite', 'true');
     form.append('signature', sign(params, apiSecret));
 
-    const res = await fetch(endpoint, { method: 'POST', body: form, signal: AbortSignal.timeout(15_000) });
-    if (!res.ok) {
-      const txt = await res.text().catch(() => '');
-      throw new Error(`Cloudinary upload failed (${res.status}): ${txt.slice(0, 200)}`);
+    try {
+      const data = await breaker(async () => {
+        const res = await fetch(endpoint, { method: 'POST', body: form, signal: AbortSignal.timeout(15_000) });
+        if (!res.ok) {
+          const txt = await res.text().catch(() => '');
+          throw Object.assign(new Error(`Cloudinary upload failed (${res.status}): ${txt.slice(0, 200)}`), { status: res.status });
+        }
+        return res.json();
+      }, (e) => !e.status || e.status >= 500 || e.status === 429);
+      // Stable URL without version segment so replacing .webp with -s.webp resolves the thumbnail seamlessly
+      const stableUrl = `https://res.cloudinary.com/${cloudName}/image/upload/${targetFolder}/${name}.webp`;
+      return { publicId: data.public_id, url: stableUrl, secureUrl: data.secure_url, bytes: data.bytes, width: data.width, height: data.height };
+    } catch (e) {
+      if (e.resting || !e.status || e.status >= 500 || e.status === 429) {
+        throw new ApiError(503, 'Image upload service is temporarily busy. Try again in a minute.', { retryAfter: 10 });
+      }
+      throw e;
     }
-    const data = await res.json();
-    // Stable URL without version segment so replacing .webp with -s.webp resolves the thumbnail seamlessly
-    const stableUrl = `https://res.cloudinary.com/${cloudName}/image/upload/${targetFolder}/${name}.webp`;
-    return { publicId: data.public_id, url: stableUrl, secureUrl: data.secure_url, bytes: data.bytes, width: data.width, height: data.height };
   }
 
   async function destroy(publicId) {

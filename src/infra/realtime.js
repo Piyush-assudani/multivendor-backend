@@ -6,9 +6,15 @@ import { Emitter } from '@socket.io/redis-emitter';
 // Rooms: session:<hash>, one per person (customer:<id>, partner:<id>, rider:<id>, staff:<id>), all:<kind> and office (staff).
 export function attachRealtime(httpServer, redis, sessions) {
   const pub = redis.client.duplicate(), sub = redis.client.duplicate();
+  pub.on('error', (e) => console.error('Redis IO pub:', e.message));
+  sub.on('error', (e) => console.error('Redis IO sub:', e.message));
   const io = new Server(httpServer, {
     transports: ['websocket'], maxHttpBufferSize: 16_384, pingInterval: 20_000, serveClient: false, adapter: createAdapter(pub, sub, { key: redis.k('io') }),
-    allowRequest: (req, cb) => { const o = req.headers.origin; cb(null, !o || new URL(o).host === req.headers.host); }, // other websites cannot open the line
+    allowRequest: (req, cb) => {
+      const o = req.headers.origin;
+      if (!o) return cb(null, true);
+      try { return cb(null, new URL(o).host === req.headers.host); } catch { return cb(null, false); }
+    }, // other websites cannot open the line; malformed origins are rejected safely
   });
   io.use(async (socket, next) => {
     try {

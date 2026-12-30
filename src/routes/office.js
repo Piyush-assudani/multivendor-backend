@@ -6,7 +6,7 @@ import { ApiError, bad, missing } from '../lib/errors.js';
 import { upi } from '../modules/settings.js';
 
 /** The admin panel. The third word of every line is the permission it needs. */
-export default function ({ news, content, chat, upload, config, guard, errors, on, db, sessions, live, settings, auth, restaurants, orders, money, admin, roles, ticket, why }) {
+export default function ({ news, content, chat, upload, config, guard, errors, on, db, mongo, cloudinary, sessions, live, settings, auth, restaurants, orders, money, admin, roles, ticket, why }) {
   on('POST', '/api/admin/login', 'open', async ({ req, reply, body, ip }) => intoCookie(req, reply, 'staff', auth.STAFF_SECONDS, await auth.staffLogin(body, ip, deviceOf(req))));
   on('GET', '/api/admin/me', 'office', async ({ x }) => ({ ...auth.me(x), mustChange: !!x.mustChange, rights: await roles.rights(x.role), title: (await db.get('SELECT title FROM roles WHERE name = $1', x.role))?.title, twoSteps: !!(await db.get("SELECT totp_secret <> '' t FROM staff WHERE id = $1", x.id))?.t, shop: (await settings()).appName }));
   on('POST', '/api/admin/logout', 'office', async ({ x, req, reply }) => { dropCookie(req, reply, 'staff'); await sessions.end(x.hash); live.cut(`session:${x.hash}`); });
@@ -67,7 +67,7 @@ export default function ({ news, content, chat, upload, config, guard, errors, o
   on('POST', '/api/admin/roles', 'staff', async ({ x, body, note }) => { const r = await roles.save(null, body, x.role); await note('added a role', 'role', r.name, r.rights.join(', ')); return r; });
   on('PUT', '/api/admin/roles/:name', 'staff', async ({ x, req, body, note }) => { const r = await roles.save(req.params.name, body, x.role); await note('changed a role', 'role', r.name, r.rights.join(', ')); return r; });
   on('DELETE', '/api/admin/roles/:name', 'staff', async ({ req, note }) => { await roles.remove(req.params.name); await note('deleted a role', 'role', req.params.name); });
-  on('GET', '/api/admin/system', 'system', async () => ({ version: config.version, process: guard.state(), errors: await errors.list(), size: (await db.get('SELECT pg_size_pretty(pg_database_size(current_database())) s')).s, backup: await db.get("SELECT value FROM settings WHERE key = 'backup'").then((r) => r?.value ?? null) }));
+  on('GET', '/api/admin/system', 'system', async () => ({ version: config.version, process: guard.state(), mongo: { enabled: mongo.enabled, ok: mongo.enabled ? await mongo.ping() : false }, cloudinary: { enabled: cloudinary.enabled, cloudName: cloudinary.config?.cloudName ?? null }, errors: await errors.list(), size: (await db.get('SELECT pg_size_pretty(pg_database_size(current_database())) s')).s, backup: await db.get("SELECT value FROM settings WHERE key = 'backup'").then((r) => r?.value ?? null) }));
   on('POST', '/api/admin/system/done', 'system', async ({ body }) => { await errors.done(String(body.hash ?? '')); });
   on('GET', '/api/admin/staff', 'staff', async () => ({ staff: await admin.staff.list() }));
   on('POST', '/api/admin/staff', 'staff', async ({ body, x, note }) => { const r = await admin.staff.save(null, body, x); await note('added a login', 'staff', r.id, `${r.name} (${r.role})`); return r; });

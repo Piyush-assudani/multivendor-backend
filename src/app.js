@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import Fastify from 'fastify';
@@ -31,6 +32,7 @@ export async function createApp(s) {
     // apps call /api/v1, so a later version can live beside it and old phones keep working
     rewriteUrl: (req) => (req.url.startsWith('/api/v1/') ? `/api/${req.url.slice(8)}` : req.url),
     logger: config.production ? { level: 'warn', redact: ['req.headers.authorization'] } : false,
+    genReqId: (req) => { const h = req.headers['x-request-id']; return typeof h === 'string' && /^[\w-]{6,64}$/.test(h) ? h : crypto.randomUUID(); },
   });
 
   await app.register(helmet, {
@@ -46,12 +48,16 @@ export async function createApp(s) {
     if (e.code === 'FST_REQ_FILE_TOO_LARGE') return reply.code(413).send({ error: 'That picture is too big. Use one under 8 MB.' });
     if (e.statusCode >= 400 && e.statusCode < 500) return reply.code(e.statusCode).send({ error: 'The request was not valid' });
     if (down(e)) { console.error('A service is down:', e.message); return reply.code(503).header('retry-after', 5).send({ error: 'We are having a short problem. Try again in a minute.', retryAfter: 5 }); }
-    console.error(req.method, req.routeOptions?.url, e);
-    errors.add('server', `${req.method} ${req.routeOptions?.url}: ${e.message}`, e.stack, config.version);
-    return reply.code(500).send({ error: 'Something broke on the server. We have been told. Try again.' });
+    console.error(`[${req.id}]`, req.method, req.routeOptions?.url, e);
+    errors.add('server', `[${req.id}] ${req.method} ${req.routeOptions?.url}: ${e.message}`, e.stack, config.version);
+    return reply.code(500).send({ error: 'Something broke on the server. We have been told. Try again.', requestId: req.id });
   });
   // how long the server itself worked, so a slow network can be told from a slow server
-  app.addHook('onSend', async (req, reply) => { reply.header('permissions-policy', 'camera=(self), geolocation=(self), microphone=(), payment=(), usb=()'); reply.header('server-timing', `app;dur=${reply.elapsedTime.toFixed(1)}`); });
+  app.addHook('onSend', async (req, reply) => {
+    reply.header('x-request-id', req.id);
+    reply.header('permissions-policy', 'camera=(self), geolocation=(self), microphone=(), payment=(), usb=()');
+    reply.header('server-timing', `app;dur=${reply.elapsedTime.toFixed(1)}`);
+  });
   let warned = false;
   app.decorateRequest('session', null);
   app.addHook('onRequest', async (req, reply) => {

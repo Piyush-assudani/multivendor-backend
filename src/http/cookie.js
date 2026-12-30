@@ -3,9 +3,10 @@
  * The app only holds the word "cookie" and sends it as its Bearer token. Another website cannot send that header here, because there is no CORS, so the cookie alone opens nothing.
  */
 const KINDS = ['customer', 'partner', 'rider', 'staff'], name = (kind) => `jp_${kind}`;
-const all = (header = '') => Object.fromEntries(header.split(';').map((p) => p.trim().split('=')).filter((p) => p.length === 2));
+const all = (header = '') => Object.fromEntries(header.split(';').map((p) => { const s = p.trim(), i = s.indexOf('='); return i > 0 ? [s.slice(0, i), s.slice(i + 1)] : null; }).filter(Boolean));
 const byPath = (url) => (url.startsWith('/api/admin') ? ['staff'] : url.startsWith('/api/partner') ? ['partner'] : url.startsWith('/api/rider') ? ['rider'] : url.startsWith('/api/papers') ? ['partner', 'rider', 'staff'] : ['customer']);
-const line = (req, kind, value, seconds) => `${name(kind)}=${value}; Path=/; Max-Age=${seconds}; HttpOnly; SameSite=Strict${req.protocol === 'https' ? '; Secure' : ''}`;
+const isHttps = (req) => req.protocol === 'https' || String(req.headers['x-forwarded-proto'] ?? '').split(',')[0].trim() === 'https';
+const line = (req, kind, value, seconds) => `${name(kind)}=${value}; Path=/; Max-Age=${seconds}; HttpOnly; SameSite=Strict${isHttps(req) ? '; Secure' : ''}`;
 
 /** The session of a request, whether the token came itself or in a cookie. */
 export async function sessionOf(sessions, req) {

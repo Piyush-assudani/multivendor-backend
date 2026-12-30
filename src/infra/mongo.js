@@ -14,11 +14,26 @@ export function openMongo(uri, dbName = 'multivendor') {
   }
 
   const client = new MongoClient(uri, { maxPoolSize: 10, serverSelectionTimeoutMS: 5000, connectTimeoutMS: 5000 });
-  let ready = null;
+  let ready = null, indexed = false;
+
+  async function ensureIndexes(db) {
+    if (indexed) return;
+    indexed = true;
+    await Promise.all([
+      db.collection('audit_logs').createIndex({ createdAt: -1 }),
+      db.collection('media_assets').createIndex({ createdAt: -1 }),
+      db.collection('media_assets').createIndex({ publicId: 1 }),
+      db.collection('error_logs').createIndex({ createdAt: 1 }, { expireAfterSeconds: 90 * 86400 }),
+    ]).catch((e) => { indexed = false; console.error('MongoDB index:', e.message); });
+  }
 
   async function connect() {
     if (!ready) {
-      ready = client.connect().then(() => client.db(dbName)).catch((e) => {
+      ready = client.connect().then(async () => {
+        const db = client.db(dbName);
+        await ensureIndexes(db);
+        return db;
+      }).catch((e) => {
         ready = null;
         console.error('MongoDB:', e.message);
         return null;
