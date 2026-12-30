@@ -28,8 +28,8 @@ test('broken requests get a short answer, not a stack', async () => {
 });
 
 test('money and history cannot be deleted or rewritten, not even by a command', async () => {
-  await f.db.run("INSERT INTO wallet (user_id, amount, kind, reason) VALUES (1, 5, 'gift', 'x')");
-  for (const sql of ['DELETE FROM wallet', 'TRUNCATE orders CASCADE', 'DELETE FROM users', 'UPDATE wallet SET amount = 9', 'UPDATE audit_log SET actor = 1', 'DELETE FROM restaurants', 'TRUNCATE audit_log']) await assert.rejects(f.db.run(sql), /not allowed/, sql);
+  await f.db.add('wallet', { user_id: 1, amount: 5, kind: 'gift', reason: 'x' });
+  for (const [what, ...x] of [['del', 'wallet', {}], ['del', 'orders', {}], ['del', 'users', {}], ['set', 'wallet', {}, { amount: 9 }], ['set', 'audit_log', {}, { actor: 'x' }], ['take', 'payouts', {}, { amount: 1 }], ['del', 'restaurants', {}], ['del', 'audit_log', {}]]) await assert.rejects(f.db[what](...x), /not allowed/, x[0]);
 });
 
 test('roles are made in the panel and count at once', async () => {
@@ -52,11 +52,16 @@ test('an old app is asked to update, a new one is not', async () => {
 
 test('declining what is not there is no accident', async () => { const d = await f.login('rider', '9000000101'); eq((await f.call('POST', '/rider/orders/999999/decline', d)).code, 200); });
 
-test('two people who lock each other out both get through', async () => {
-  const c = await f.db.pool.connect(); await c.query('BEGIN'); await c.query("SET LOCAL deadlock_timeout = '10s'"); await c.query("UPDATE favorites SET user_id = user_id WHERE false"); await c.query('LOCK TABLE favorites IN EXCLUSIVE MODE');
-  await f.db.run("CREATE OR REPLACE FUNCTION slow_two() RETURNS int LANGUAGE plpgsql AS $$ BEGIN LOCK TABLE declined IN EXCLUSIVE MODE; PERFORM pg_sleep(.15); LOCK TABLE favorites IN EXCLUSIVE MODE; RETURN 7; END $$");
-  const other = f.db.get('SELECT slow_two() v'); await new Promise((r) => { setTimeout(r, 80); }); const mine = c.query('LOCK TABLE declined IN EXCLUSIVE MODE'); await mine; await c.query('COMMIT'); c.release(); eq((await other).v, 7);
-  await f.db.run('DROP FUNCTION slow_two()');
+test('two people who lock each other out both get through, and money is never spent twice', async () => {
+  const a = await f.db.add('users', { phone: '9700000001' }), b = await f.db.add('users', { phone: '9700000002' }), slow = () => new Promise((r) => { setTimeout(r, 60); }), both = (x, y) => f.db.tx(async (t) => { await t.lock('users', { id: x }); await slow(); await t.lock('users', { id: y }); return 7; });
+  assert.deepEqual(await Promise.all([both(a.id, b.id), both(b.id, a.id)]), [7, 7]);
+  await f.db.add('wallet', { user_id: a.id, amount: 100, kind: 'gift', reason: 'x' });
+  const spend = () => f.db.tx(async (t) => { await t.lock('users', { id: a.id }); if (await t.sum('wallet', { user_id: a.id }, 'amount') < 100) return 0; await t.add('wallet', { user_id: a.id, amount: -100, kind: 'use', reason: 'x' }); return 1; });
+  eq((await Promise.all(Array.from({ length: 12 }, spend))).reduce((n, x) => n + x, 0), 1); eq(await f.db.sum('wallet', { user_id: a.id }, 'amount'), 0);
+});
+
+test('what makes no sense is refused by the database itself', async () => {
+  for (const [col, d] of [['wallet', { user_id: 1, amount: 1.5, kind: 'gift', reason: 'x' }], ['wallet', { user_id: 1, amount: 0, kind: 'gift', reason: 'x' }], ['adjustments', { amount: 5, reason: 'x', actor: 'x' }], ['users', { phone: '12' }], ['orders', { user_id: 1 }], ['reviews', { id: 1, restaurant_id: 1, user_id: 1, stars: 9 }]]) await assert.rejects(f.db.add(col, d), /validation/, col);
 });
 
 test('a new release never reads what the old one saved', async () => {
@@ -81,7 +86,7 @@ test('a service that is down is left alone for a while', async () => {
 test('a thousand taps at once make exactly the orders they should', async () => {
   const c = await f.customer('9877777777'), b = await f.cart(c, 1, [{ dishId: (await f.call('GET', '/partner/menu', who.partner)).sections[0].dishes[1].id, qty: 1, choices: [] }]);
   const r = (await Promise.all(Array.from({ length: 100 }, async () => { const l = []; for (let i = 0; i < 10; i++) l.push(await f.call('POST', '/orders', c.token, b)); return l; }))).flat(), good = r.filter((x) => x.code === 200); eq(new Set(good.map((x) => x.id)).size, 1); ok(r.every((x) => [200, 429, 503].includes(x.code)), [...new Set(r.map((x) => x.code))].join());
-  eq((await f.db.get('SELECT count(*) n FROM orders WHERE user_id = (SELECT id FROM users WHERE phone = $1)', '9877777777')).n, 1);
+  eq(await f.db.count('orders', { user_id: (await f.db.one('users', { phone: '9877777777' })).id }), 1);
 });
 
 test('restaurants and riders can leave, but not with open work or money', async () => {

@@ -7,7 +7,7 @@ export function makeErrors(db) {
   async function add(source, message, stack = '', version = '') {
     const m = clean(message, 300), s = clean(stack, 3000), hash = crypto.createHash('sha256').update(`${source}|${m}|${s.split('\n').slice(0, 4).join('|')}`).digest('hex').slice(0, 32);
     if (lately.get(hash) > Date.now() - 5000) return; if (lately.size > 500) lately.clear(); lately.set(hash, Date.now());
-    await db.run('INSERT INTO errors (hash, source, message, stack, version) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (hash) DO UPDATE SET count = errors.count + 1, last_at = now(), version = excluded.version, done = false', hash, source, m, s, clean(version, 30)).catch((e) => console.error('The error could not be saved:', e.message));
+    const at = Date.now(); await db.put('errors', hash, { $set: { source, message: m, stack: s, version: clean(version, 30), last_at: at, done: false }, $setOnInsert: { first_at: at }, $inc: { count: 1 } }).catch((e) => console.error('The error could not be saved:', e.message));
   }
-  return { add, list: () => db.all('SELECT hash, source, message, stack, version, count, first_at "firstAt", last_at "lastAt", done FROM errors ORDER BY done, last_at DESC LIMIT 100'), done: (hash) => db.run('UPDATE errors SET done = true WHERE hash = $1', hash) };
+  return { add, list: async () => (await db.list('errors', {}, { sort: { done: 1, last_at: -1 }, limit: 100 })).map((e) => ({ hash: e.id, source: e.source, message: e.message, stack: e.stack, version: e.version, count: e.count, firstAt: e.first_at, lastAt: e.last_at, done: e.done })), done: (hash) => db.set('errors', { id: hash }, { done: true }) };
 }

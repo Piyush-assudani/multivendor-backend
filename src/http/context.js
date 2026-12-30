@@ -24,7 +24,7 @@ export function makeContext(app, s, uploads) {
     return (await fn({ req, reply, body, id, q: req.query, x, ip: req.ip, note })) ?? { ok: true };
   } });
 
-  const picture = async (req, dir, at) => { const f = await req.file(); if (!f) bad('Choose a picture'); return { path: await saveImage(await f.toBuffer(), dir, at, { cloudinary: s.cloudinary, mongo: s.mongo }) }; };
+  const picture = async (req, dir, at) => { const f = await req.file(); if (!f) bad('Choose a picture'); return { path: await saveImage(await f.toBuffer(), dir, at, { cloudinary: s.cloudinary, record: (d) => db.base.collection('media_assets').insertOne({ ...d, createdAt: new Date() }) }) }; };
   const upload = async ({ req, x }) => { await redis.limit(`upload:${x.kind}:${x.id}`, 100, 3600_000, 'Too many pictures. Try again in an hour.'); return picture(req, uploads); };
   // Licences are private: kept apart from the other pictures, shown only to the office and to whoever sent them.
   const papers = path.join(config.dataDir, 'papers'); fs.mkdirSync(papers, { recursive: true, mode: 0o700 });
@@ -34,12 +34,13 @@ export function makeContext(app, s, uploads) {
 
   /** A page that opens in a new tab cannot send the login header, so it gets a ticket that works once, for one minute. */
   const ticket = async (what) => { const t = crypto.randomBytes(24).toString('base64url'); await redis.client.set(redis.k(`ticket:${t}`), JSON.stringify(what), 'EX', 60); return { url: `/api/open/${t}` }; };
-  const own = async (col, x, id) => { if (!(await db.get(`SELECT 1 FROM orders WHERE id = $1 AND ${col} = $2`, id, x.id))) missing('This order was not found'); };
+  const own = async (col, x, id) => { if (!(await db.exists('orders', { id, [col]: x.id }))) missing('This order was not found'); };
   const stepped = (fn) => async (c) => { await fn(c); return orders.read(c.id, c.x.kind); };
   const why = (b) => check.text(b.reason, 'a reason', { min: 3, max: 200 });
   const notices = (kind, table) => async ({ x }) => {
-    const rows = await db.all(`SELECT n.id, n.title, n.text, n.order_id "orderId", n.topic, n.go, n.value, n.image, n.at${kind === 'customer' ? ', n.at <= p.notices_seen_at seen' : ''} FROM notices n JOIN ${table} p ON p.id = $1 WHERE ${kind === 'customer' ? "(n.topic <> 'offer' OR p.wants_offers) AND " : ''} n.kind = '${kind}' AND (n.person_id = $1 OR (n.person_id IS NULL AND n.at > p.created_at)) AND n.at > now() - interval '60 days' ORDER BY n.id DESC LIMIT 60`, x.id);
-    if (kind === 'customer') await db.run('UPDATE users SET notices_seen_at = now() WHERE id = $1', x.id);
+    const p = await db.one(table, { id: x.id }), mine = kind === 'customer';
+    const rows = (await db.list('notices', { kind, at: { $gt: Date.now() - 60 * 86_400_000 }, $or: [{ person_id: x.id }, { person_id: null, at: { $gt: p.created_at } }], ...(mine && !p.wants_offers ? { topic: { $ne: 'offer' } } : {}) }, { sort: { id: -1 }, limit: 60 })).map((n) => ({ id: n.id, title: n.title, text: n.text, orderId: n.order_id, topic: n.topic, go: n.go, value: n.value, image: n.image, at: n.at, ...(mine ? { seen: n.at <= p.notices_seen_at } : {}) }));
+    if (mine) await db.set('users', { id: x.id }, { notices_seen_at: Date.now() });
     return { notices: rows };
   };
   return { ...s, app, on, upload, papers, ownPaper, removePaper, ticket, own, stepped, why, notices };

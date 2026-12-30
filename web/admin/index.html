@@ -26,19 +26,15 @@
   <meta name="apple-mobile-web-app-title" content="Jhatpat Admin">
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
 
-  <meta name="theme-color" content="#7A1541">
+  <meta name="theme-color" content="#9B1239">
   <style>
-    body { margin: 0; background: #55102F; }
-    #hello { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; background: radial-gradient(circle at 50% 45%, #B03A6E, #7A1541 55%, #55102F); color: #fff; font: 600 15px system-ui, sans-serif; transition: opacity .35s; }
+    body { margin: 0; background: #9B1239; }
+    #hello { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; background: #9B1239; color: #fff; font: 600 15px system-ui, sans-serif; transition: opacity .35s; }
     #hello.gone { opacity: 0; pointer-events: none; }
-    .food { display: flex; align-items: flex-end; }
-    .food img { width: 104px; margin: 0 -7px; filter: drop-shadow(0 14px 10px #0006); animation: hop 1.5s ease-in-out infinite; }
-    .food img:nth-child(2) { width: 134px; z-index: 1; animation-delay: .16s; } .food img:nth-child(3) { animation-delay: .32s; }
-    .name { font-size: 46px; font-weight: 800; margin: 26px 0 16px; }
-    .line { width: 150px; height: 5px; border-radius: 9px; background: #ffffff2b; overflow: hidden; } .line i { display: block; width: 45%; height: 100%; border-radius: 9px; background: #F2AE3A; animation: run 1.15s ease-in-out infinite; }
-    @keyframes hop { 0%, 60%, 100% { transform: none; } 30% { transform: translateY(-20px) rotate(-3deg); } }
+    .name { font-size: 50px; letter-spacing: -.035em; font-weight: 800; margin: 0 0 22px; }
+    .line { width: 132px; height: 3px; border-radius: 9px; background: #ffffff2b; overflow: hidden; } .line i { display: block; width: 45%; height: 100%; border-radius: 9px; background: #fff; animation: run 1.15s ease-in-out infinite; }
     @keyframes run { from { transform: translateX(-110%); } to { transform: translateX(330%); } }
-    @media (prefers-reduced-motion: reduce) { .food img, .line i { animation: none; } }
+    @media (prefers-reduced-motion: reduce) { .line i { animation: none; } }
   </style>
 
   <!-- Favicon -->
@@ -48,7 +44,7 @@
   <link rel="manifest" href="manifest.json">
 </head>
 <body>
-  <div id="hello" role="status" aria-label="Loading"><div class="food"><img src="assets/packages/jhatpat_core/assets/food/rolls.webp" alt=""><img src="assets/packages/jhatpat_core/assets/food/biryani.webp" alt=""><img src="assets/packages/jhatpat_core/assets/food/burgers.webp" alt=""></div><div class="name">jhatpat</div><div class="line"><i></i></div></div>
+  <div id="hello" role="status" aria-label="Loading"><div class="name">jhatpat</div><div class="line"><i></i></div></div>
   <!--
     You can customize the "flutter_bootstrap.js" script.
     This is useful to provide a custom configuration to the Flutter loader

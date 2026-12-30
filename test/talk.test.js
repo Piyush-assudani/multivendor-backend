@@ -50,7 +50,7 @@ test('invites and goals pay once', async () => {
   const { code } = await get(neha.token), amit = await f.customer('9833333333'); eq((await get(neha.token)).code, code, 'the code stays'); eq(await use(neha.token, code), 400, 'not the own one'); eq(await use(amit.token, 'NOTHERE'), 400);
   assert.deepEqual((await Promise.all([1, 2, 3].map(() => use(amit.token, code.toLowerCase())))).sort(), [200, 409, 409]); const wallet = async (w) => (await f.call('GET', '/me', w.token)).wallet; eq(await wallet(amit), 0, 'nothing before the food has arrived');
   await bring(amit, await order(amit)); eq(await wallet(amit), 40); eq(await wallet(neha), 60); await bring(amit, await order(amit)); eq(await wallet(neha), 60, 'once is once'); eq(await use(neha.token, code), 400);
-  const t = await f.call('GET', '/rider/today', rider); eq(t.done, 3); assert.deepEqual(t.goals.map((g) => g.paid), [true, true]); const fixes = (await f.db.all("SELECT amount FROM adjustments WHERE rider_id = 1 AND reason LIKE 'Bonus%' ORDER BY amount")).map((x) => x.amount); assert.deepEqual(fixes, [30, 80]); ok((await f.call('GET', '/rider/money', rider)).due.amount !== undefined);
+  const t = await f.call('GET', '/rider/today', rider); eq(t.done, 3); assert.deepEqual(t.goals.map((g) => g.paid), [true, true]); const fixes = (await f.db.list('adjustments', { rider_id: 1, reason: /^Bonus/ }, { sort: { amount: 1 } })).map((x) => x.amount); assert.deepEqual(fixes, [30, 80]); ok((await f.call('GET', '/rider/money', rider)).due.amount !== undefined);
 });
 
 test('a busy kitchen and a section that is over', async () => {

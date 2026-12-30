@@ -62,7 +62,7 @@ export function makeSessions(redis) {
     },
     /** Once, when real codes begin: ends every login of customers, restaurants and riders from the time before. */
     async onlyReal(db) {
-      if (!await db.run("INSERT INTO settings (key, value) VALUES ('real_logins', to_jsonb(now())) ON CONFLICT (key) DO NOTHING")) return false;
+      if (!await db.addNew('settings', { id: 'real_logins', value: Date.now() })) return false;
       let at = '0'; do { const [next, keys] = await r.scan(at, 'MATCH', k('session:*'), 'COUNT', 500); at = next; for (const key of keys) { const v = await r.get(key); if (v && JSON.parse(v).kind !== 'staff') await r.del(key); } } while (at !== '0'); return true;
     },
     async endAll(kind, id, except) {

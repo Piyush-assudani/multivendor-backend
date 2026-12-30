@@ -24,7 +24,7 @@ export default function ({ auth, app, on, db, sessions, live, restaurants, order
   on('GET', '/api/partner/numbers', 'partner', ({ x }) => restaurants.numbers(x.id));
   on('DELETE', '/api/partner/dishes/:id', 'partner', ({ x, id }) => restaurants.removeDish(x.id, id));
   on('GET', '/api/partner/orders', 'partner', async ({ x, q }) => {
-    const rows = q.past === '1' ? await db.all("SELECT id FROM orders WHERE restaurant_id = $1 AND status IN ('picked','delivered','cancelled') AND id < $2 ORDER BY id DESC LIMIT 30", x.id, check.num(q.before, Number.MAX_SAFE_INTEGER)) : await db.all("SELECT id FROM orders WHERE restaurant_id = $1 AND status IN ('placed','accepted','ready') ORDER BY id LIMIT 80", x.id);
+    const rows = q.past === '1' ? await db.list('orders', { restaurant_id: x.id, status: { $in: ['picked', 'delivered', 'cancelled'] }, id: { $lt: check.num(q.before, Number.MAX_SAFE_INTEGER) } }, { sort: { id: -1 }, limit: 30, project: { _id: 1 } }) : await db.list('orders', { restaurant_id: x.id, status: { $in: ['placed', 'accepted', 'ready'] } }, { sort: { id: 1 }, limit: 80, project: { _id: 1 } });
     return { orders: await Promise.all(rows.map((r) => orders.read(r.id, 'partner'))) };
   });
   on('POST', '/api/partner/orders/:id/accept', 'partner', stepped(({ x, id, body }) => orders.accept(x.id, id, check.int(body.minutes, 'Cooking time', { min: 5, max: 120 }))));
@@ -34,9 +34,9 @@ export default function ({ auth, app, on, db, sessions, live, restaurants, order
   on('POST', '/api/partner/orders/:id/reject', 'partner', stepped(({ x, id, body }) => orders.cancel(id, { partner: x.id }, check.text(body.reason, 'a reason', { min: 3, max: 200 }), { soldOut: check.ids(body.soldOut ?? [], 'dishes', 50) })));
   on('GET', '/api/partner/notices', 'partner', notices('partner', 'restaurants'));
   on('GET', '/api/partner/money', 'partner', ({ x }) => money.statement('restaurant', x.id));
-  on('GET', '/api/partner/coupons', 'partner', async ({ x }) => ({ coupons: (await db.all('SELECT * FROM coupons WHERE restaurant_id = $1 ORDER BY id DESC', x.id)).map(couponOut) }));
+  on('GET', '/api/partner/coupons', 'partner', async ({ x }) => ({ coupons: (await db.list('coupons', { restaurant_id: x.id }, { sort: { id: -1 } })).map(couponOut) }));
   on('POST', '/api/partner/coupons', 'partner', ({ x, body }) => saveCoupon(db, null, body, x.id));
   on('PUT', '/api/partner/coupons/:id', 'partner', ({ x, id, body }) => saveCoupon(db, id, body, x.id));
-  on('GET', '/api/partner/reviews', 'partner', async ({ x }) => ({ reviews: await db.all("SELECT v.order_id id, v.stars, v.text, v.reply, v.at, COALESCE(NULLIF(split_part(u.name, ' ', 1), ''), 'Customer') who FROM reviews v JOIN users u ON u.id = v.user_id WHERE v.restaurant_id = $1 AND NOT v.hidden ORDER BY v.at DESC LIMIT 100", x.id) }));
-  on('POST', '/api/partner/reviews/:id', 'partner', async ({ x, id, body }) => { if (!(await db.run('UPDATE reviews SET reply = $3 WHERE order_id = $1 AND restaurant_id = $2', id, x.id, check.text(body.reply, 'Reply', { max: 300 })))) missing(); });
+  on('GET', '/api/partner/reviews', 'partner', async ({ x }) => ({ reviews: await restaurants.signed(await db.list('reviews', { restaurant_id: x.id, hidden: false }, { sort: { at: -1 }, limit: 100 })) }));
+  on('POST', '/api/partner/reviews/:id', 'partner', async ({ x, id, body }) => { if (!(await db.set('reviews', { id, restaurant_id: x.id }, { reply: check.text(body.reply, 'Reply', { max: 300 }) }))) missing(); });
 }

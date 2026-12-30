@@ -1,6 +1,7 @@
 import cluster from 'node:cluster';
+import crypto from 'node:crypto';
 import { loadConfig } from './config.js';
-import { createDatabase, migrate } from './infra/pg.js';
+import { prepare } from './infra/db.js';
 import { makeServices } from './services.js';
 import { createApp } from './app.js';
 import { makeDemo } from './modules/demo.js';
@@ -10,10 +11,10 @@ const config = loadConfig();
 
 /** The first process prepares the database and keeps the others alive. No login or order lives in memory, so any process, or any server, can answer any request. */
 async function lead() {
-  await createDatabase(config.databaseUrl);
   const s = makeServices(config);
-  await migrate(s.db); await seedIfEmpty(s);
-  if (s.mongo.enabled) console.log((await s.mongo.ping()) ? `MongoDB connected (${config.mongoDb})` : 'MongoDB configured but unreachable (check Atlas Network Access IP whitelist).');
+  // a database that is away for a while is waited for; the server opens by itself when it is back
+  for (let n = 0; ; n++) try { await s.db.ping(); if (n) console.log('MongoDB is back.'); break; } catch (e) { if (n % 6 === 0) console.error(`MongoDB does not answer, trying again: ${e.message.slice(0, 120)}\nWith Atlas this is mostly Network Access: the internet address of this machine has to be on the list.`); await new Promise((r) => { setTimeout(r, 5000); }); }
+  await prepare(s.db, crypto); await seedIfEmpty(s); console.log(`MongoDB: ${config.mongoDb}. Orders, customers and money are stored there.`);
   if (s.cloudinary.enabled) console.log(`Cloudinary uploads enabled (${s.cloudinary.config.cloudName})`);
   // for hosts without a command line: DEMO_DATA=add or DEMO_DATA=remove; without it demo data that is there already is brought up to date
   if (['add', 'remove'].includes(process.env.DEMO_DATA)) await makeDemo(s)[process.env.DEMO_DATA]().then(console.log, (e) => console.error('Demo data:', e.message));

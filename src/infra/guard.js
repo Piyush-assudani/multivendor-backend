@@ -6,7 +6,7 @@ export function makeGuard(db) {
   const delay = monitorEventLoopDelay({ resolution: 20 }); delay.enable();
   let lag = 0; // the clock itself ticks every 20 ms, and that is not waiting
   const t = setInterval(() => { lag = Math.max(0, delay.percentile(90) / 1e6 - 20); delay.reset(); }, 1000); t.unref();
-  return { check() { if (lag > 400 || db.pool.waitingCount > 400) throw new ApiError(503, 'It is very busy right now. Try again in a moment.', { retryAfter: 2 }); }, state: () => ({ lagMs: Math.round(lag), dbWaiting: db.pool.waitingCount, dbInUse: db.pool.totalCount - db.pool.idleCount }) };
+  return { check() { if (lag > 400 || db.load().waiting > 400) throw new ApiError(503, 'It is very busy right now. Try again in a moment.', { retryAfter: 2 }); }, state: () => ({ lagMs: Math.round(lag), dbWaiting: db.load().waiting, dbInUse: db.load().inUse }) };
 }
 
 /** Addresses that keep guessing codes or passwords are shut out for an hour. Only wrong tries count, because a phone company puts thousands of people behind one address. */

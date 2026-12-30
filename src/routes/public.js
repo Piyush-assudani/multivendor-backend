@@ -15,13 +15,13 @@ export default function ({ content, chat, papers, guard, errors, app, on, config
   app.get('/api/papers/:file', async (req, reply) => {
     const x = req.session, file = req.params.file, name = `/papers/${file.replace(/-s\.webp$/, '.webp')}`; if (!/^[\w-]+\.webp$/.test(file)) missing();
     const mine = x && { partner: 'restaurants', rider: 'riders' }[x.kind];
-    if (x?.kind === 'staff' ? !(await roles.may(x.role, 'riders')) : !mine || !((await db.get(`SELECT paper FROM ${mine} WHERE id = $1`, x.id))?.paper === name || await redis.client.get(redis.k(`paper:${name}`)) === `${x.kind}:${x.id}`)) missing();
+    if (x?.kind === 'staff' ? !(await roles.may(x.role, 'riders')) : !mine || !((await db.one(mine, { id: x.id }))?.paper === name || await redis.client.get(redis.k(`paper:${name}`)) === `${x.kind}:${x.id}`)) missing();
     return reply.type('image/webp').send(await fs.promises.readFile(path.join(papers, file)).catch(() => missing()));
   });
 
-  on('GET', '/api/health', 'open', async () => { await Promise.all([db.get('SELECT 1 ok'), redis.client.ping()]); });
+  on('GET', '/api/health', 'open', async () => { await Promise.all([db.ping(), redis.client.ping()]); });
   /** For a load balancer: can this process take more work? */
-  on('GET', '/api/ready', 'open', async () => { guard.check(); await db.get('SELECT 1 ok'); return guard.state(); });
+  on('GET', '/api/ready', 'open', async () => { guard.check(); await db.ping(); return guard.state(); });
   /** Crashes of the apps. Anybody can send this, so it is short, counted and never trusted. */
   on('POST', '/api/client-error', 'open', async ({ body, ip }) => { await redis.limit(`crash:${ip}`, 20, 3600_000); await errors.add(check.one(body.app, ['customer', 'partner', 'admin'], 'Unknown app'), String(body.message ?? '').slice(0, 300), String(body.stack ?? '').slice(0, 3000), String(body.version ?? '').slice(0, 30)); });
   on('GET', '/api/settings', 'open', async () => publicSettings(await settings(), config.otpMode));
@@ -41,6 +41,6 @@ export default function ({ content, chat, papers, guard, errors, app, on, config
     const { kind, id, q } = JSON.parse(raw);
     if (kind === 'csv') return reply.type('text/csv; charset=utf-8').header('content-disposition', `attachment; filename="orders-${q.from}-${q.to}.csv"`).send(Readable.from(money.csv(q)));
     const o = await orders.read(id, kind === 'slip' ? 'partner' : 'customer');
-    return reply.type('text/html; charset=utf-8').send(kind === 'slip' ? slipPage(o, o.restaurant.name) : billPage(o, await db.get('SELECT * FROM restaurants WHERE id = $1', o.restaurant.id), await settings()));
+    return reply.type('text/html; charset=utf-8').send(kind === 'slip' ? slipPage(o, o.restaurant.name) : billPage(o, await db.one('restaurants', { id: o.restaurant.id }), await settings()));
   });
 }

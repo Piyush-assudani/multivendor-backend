@@ -60,7 +60,7 @@ const FOR = {
 const grown = (saved) => { if (!saved) return defaults.home; const out = [...saved]; for (const [i, h] of defaults.home.entries()) if (!out.some((x) => x.type === h.type)) { const before = defaults.home.slice(0, i).reverse().find((p) => out.some((x) => x.type === p.type)); out.splice(before ? out.findIndex((x) => x.type === before.type) + 1 : 0, 0, h); } return out; };
 
 export function makeContent({ db, redis, settings, live }) {
-  const all = () => redis.cached('content', 30, async () => { const v = (await db.get("SELECT value FROM settings WHERE key = 'content'"))?.value ?? {}; return { ...defaults, ...v, features: { ...defaults.features, ...v.features }, ranking: { ...defaults.ranking, ...v.ranking }, auto: { ...defaults.auto, ...v.auto }, home: grown(v.home) }; });
+  const all = () => redis.cached('content', 30, async () => { const v = (await db.one('settings', { id: 'content' }))?.value ?? {}; return { ...defaults, ...v, features: { ...defaults.features, ...v.features }, ranking: { ...defaults.ranking, ...v.ranking }, auto: { ...defaults.auto, ...v.auto }, home: grown(v.home) }; });
   async function forApp(app) {
     const c = await all(), s = await settings(), fill = (l) => l.map((x) => Object.fromEntries(Object.entries(x).map(([k, v]) => [k, v.replaceAll('{max}', s.maxKm).replaceAll('{accept}', s.acceptMinutes).replaceAll('{pay}', s.payments.includes('upi_on_delivery') ? 'When the food arrives: cash, or UPI to the QR code the rider shows you.' : 'Cash, when the food arrives.')])));
     const out = Object.fromEntries(FOR[app].map((k) => [k, k.startsWith('faq') ? fill(c[k]) : c[k]]));
@@ -71,8 +71,8 @@ export function makeContent({ db, redis, settings, live }) {
     for (const k of Object.keys(shape)) if (body[k] !== undefined) { next[k] = shape[k](body[k], TITLES[k]); n++; }
     if (!n) bad('Nothing to save'); if (new Set(next.home.map((h) => h.type)).size !== next.home.length) bad('Each part of the home page can be there only once');
     if (new Set(next.goals.map((g) => g.orders)).size !== next.goals.length) bad('Two goals have the same number of orders'); next.goals.sort((a, b) => a.orders - b.orders);
-    for (const b of next.banners) if (b.to === 'restaurant' && !(/^\d{1,12}$/.test(b.value) && await db.get('SELECT 1 FROM restaurants WHERE id = $1', Number(b.value)))) bad(`${b.title}: choose the restaurant`); else if (b.to === 'filter' && !FILTERS.includes(b.value)) bad(`${b.title}: choose the filter`);
-    await db.run("INSERT INTO settings (key, value) VALUES ('content', $1) ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = now()", next); await redis.forget('content');
+    for (const b of next.banners) if (b.to === 'restaurant' && !(/^\d{1,12}$/.test(b.value) && await db.exists('restaurants', { id: Number(b.value) }))) bad(`${b.title}: choose the restaurant`); else if (b.to === 'filter' && !FILTERS.includes(b.value)) bad(`${b.title}: choose the filter`);
+    await db.put('settings', 'content', { value: next, updated_at: Date.now() }); await redis.forget('content');
     for (const kind of ['customer', 'partner', 'rider']) live.all(kind, 'content', {}); // open apps change while people look at them
     return next;
   }

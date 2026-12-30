@@ -22,7 +22,7 @@ test('a login with a second step', async () => {
   const ask = await f.call('POST', '/admin/login', null, OWNER); eq(ask.code, 401); eq(ask.needCode, true); eq((await f.call('POST', '/admin/login', null, { ...OWNER, password: 'wrong-password-1' })).needCode, undefined, 'a wrong password does not tell that there is a second step');
   const code = codeAt(secret, stepNow()), two = await Promise.all([1, 2].map(() => fetch(`${f.url}/api/admin/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...OWNER, code }) }).then((r) => r.status)));
   assert.deepEqual(two.sort(), [200, 401], 'one code, one login'); assert.ok(!JSON.stringify(await f.call('GET', '/admin/staff', boss)).includes(secret));
-  eq((await f.call('POST', '/admin/two/off', boss, { password: OWNER.password, code })).code, 400, 'a spent code'); await f.db.run('UPDATE staff SET totp_used = 0'); eq((await f.call('POST', '/admin/two/off', boss, { password: OWNER.password, code: codeAt(secret, stepNow()) })).code, 200); eq((await f.call('POST', '/admin/login', null, OWNER)).code, 200);
+  eq((await f.call('POST', '/admin/two/off', boss, { password: OWNER.password, code })).code, 400, 'a spent code'); await f.db.set('staff', {}, { totp_used: 0 }); eq((await f.call('POST', '/admin/two/off', boss, { password: OWNER.password, code: codeAt(secret, stepNow()) })).code, 200); eq((await f.call('POST', '/admin/login', null, OWNER)).code, 200);
 });
 
 test('nobody makes themselves more than they are', async () => {

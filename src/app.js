@@ -83,10 +83,14 @@ export async function createApp(s) {
   await app.register(fastifyStatic, { root: path.join(serverRoot, 'photos'), prefix: '/photos/', maxAge: '30d', index: false });
   await app.register(fastifyStatic, { root: uploads, prefix: '/uploads/', maxAge: '365d', immutable: true, index: false, decorateReply: false });
   for (const [dir, prefix] of [['admin', '/admin/'], ['partner', '/partner/'], ['customer', '/']]) {
+    // the program itself (.js, .mjs, .wasm) is asked for again each time, which costs nothing when it is the same: its parts have to be of one release
     // server/web holds what is sent along with the server; next to it lie the builds of this computer
     const root = [path.resolve(serverRoot, '..', dir, 'build/web'), path.resolve(serverRoot, 'web', dir)].find((p) => fs.existsSync(path.join(p, 'index.html')));
     if (!root) continue;
-    await app.register(async (sub) => { await sub.register(fastifyStatic, { root, prefix, decorateReply: false, cacheControl: false, setHeaders: (res, file) => res.header('cache-control', /\.(woff2?|otf|ttf|webp|png|wasm)$/.test(file) ? 'public, max-age=86400' : 'no-cache') }); });
+    const headers = (res, file) => res.header('cache-control', /\.(woff2?|otf|ttf|webp|png)$/.test(file) ? 'public, max-age=86400' : 'no-cache'), engine = path.join(serverRoot, 'web/canvaskit');
+    // npm run web keeps the drawing engine once for all three apps
+    if (!fs.existsSync(path.join(root, 'canvaskit')) && fs.existsSync(engine)) await app.register(async (sub) => { await sub.register(fastifyStatic, { root: engine, prefix: `${prefix}canvaskit/`, decorateReply: false, cacheControl: false, setHeaders: headers }); });
+    await app.register(async (sub) => { await sub.register(fastifyStatic, { root, prefix, decorateReply: false, cacheControl: false, setHeaders: headers }); });
     if (prefix !== '/') app.get(prefix.slice(0, -1), (req, reply) => reply.redirect(prefix));
   }
   for (const old of ['restaurant', 'rider']) { app.get(`/${old}`, (req, reply) => reply.redirect('/partner/')); app.get(`/${old}/*`, (req, reply) => reply.redirect('/partner/')); } // the two apps that became one

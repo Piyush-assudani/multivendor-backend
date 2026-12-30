@@ -40,18 +40,16 @@ export const RIDERS = [['9000000101', 'Ravi Solanki', 'GJ01AB1234', 23.0310, 72.
 
 /** Puts the sample town into a test database. */
 export async function addSample(db) {
-  await db.tx(async (t) => {
-    await t.run("UPDATE settings SET value = value || jsonb_build_object('areas', $1::jsonb) WHERE key = 'platform'", JSON.stringify(AREAS));
-    for (const [i, r] of RESTAURANTS.entries()) {
-      const a = AREAS[r.area], { id } = await t.get(`INSERT INTO restaurants (phone, status, name, owner_name, image, cuisines, pure_veg, address, area, lat, lng, fssai, price_for_two, prep_minutes, packing_fee, min_order, open, opens, closes, stars, reviews, sold)
-        VALUES ($1,'live',$2,'Sample owner',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,99,true,0,1440,$14,$15,$16) RETURNING id`, `90000002${String(i + 1).padStart(2, '0')}`, r.name, `/photos/dish-${r.image}.webp`, r.cuisines, !!r.veg, `Shop ${i + 3}, Main Road, ${a.name}`, a.name, ...r.at, `100000000000${String(i + 1).padStart(2, '0')}`, r.two, r.prep, r.pack, r.rate[1], r.rate[0], r.sold);
-      for (const [s, [name, dishes]] of Object.entries(r.menu).entries()) {
-        const { id: sec } = await t.get('INSERT INTO sections (restaurant_id, name, sort) VALUES ($1,$2,$3) RETURNING id', id, name, s);
-        for (const [n, [dish, about, price, pic, diet, options = [], star]] of dishes.entries()) await t.run('INSERT INTO dishes (restaurant_id, section_id, name, about, image, diet, price, options, star, sold, sort) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)', id, sec, dish, about, `/photos/dish-${pic}.webp`, diet, price, JSON.stringify(options), !!star, star ? 100 : 10, n);
-      }
-      if (r.offer) await t.run('INSERT INTO coupons (restaurant_id, code, title, type, value, max_discount, min_order) VALUES ($1,$2,$3,$4,$5,$6,$7)', id, ...r.offer);
+  await db.set('settings', { id: 'platform' }, { 'value.areas': AREAS });
+  for (const [i, r] of RESTAURANTS.entries()) {
+    const a = AREAS[r.area], [lat, lng] = r.at, { id } = await db.add('restaurants', { phone: `90000002${String(i + 1).padStart(2, '0')}`, status: 'live', name: r.name, owner_name: 'Sample owner', image: `/photos/dish-${r.image}.webp`, cuisines: r.cuisines, pure_veg: !!r.veg, address: `Shop ${i + 3}, Main Road, ${a.name}`, area: a.name, lat, lng, fssai: `100000000000${String(i + 1).padStart(2, '0')}`, price_for_two: r.two, prep_minutes: r.prep, packing_fee: r.pack, min_order: 99, open: true, opens: 0, closes: 1440, stars: r.rate[1], reviews: r.rate[0], sold: r.sold });
+    for (const [n, [name, dishes]] of Object.entries(r.menu).entries()) {
+      const sec = await db.add('sections', { restaurant_id: id, name, sort: n });
+      await db.addAll('dishes', dishes.map(([dish, about, price, pic, diet, options = [], star], k) => ({ restaurant_id: id, section_id: sec.id, name: dish, about, image: `/photos/dish-${pic}.webp`, diet, price, options, star: !!star, sold: star ? 100 : 10, sort: k })));
     }
-    for (const c of COUPONS) await t.run('INSERT INTO coupons (code, title, type, value, max_discount, min_order, first_order, per_user) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)', ...c);
-    for (const [phone, name, plate, lat, lng] of RIDERS) await t.run("INSERT INTO riders (phone, status, name, plate, licence, lat, lng) VALUES ($1,'live',$2,$3,'SAMPLE0000',$4,$5)", phone, name, plate, lat, lng);
-  });
+    if (r.offer) await db.add('coupons', { restaurant_id: id, ...coupon(r.offer) });
+  }
+  for (const c of COUPONS) await db.add('coupons', coupon(c));
+  for (const [phone, name, plate, lat, lng] of RIDERS) await db.add('riders', { phone, status: 'live', name, plate, licence: 'SAMPLE0000', lat, lng });
 }
+const coupon = ([code, title, type, value, max_discount, min_order, first_order = false, per_user = 0]) => ({ code, title, type, value, max_discount, min_order, first_order, per_user });

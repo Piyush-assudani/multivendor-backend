@@ -37,11 +37,11 @@ test('when the panel is slow, broken or says no, nobody gets in and people read 
 });
 
 test('sample accounts stay shut until the office puts in a real number', async () => {
-  await f.db.run("UPDATE restaurants SET phone = replace(phone, '90000002', '80000002')"); await f.db.run("UPDATE riders SET phone = replace(phone, '90000001', '80000001')"); await f.db.run('DELETE FROM coupons WHERE restaurant_id IS NULL'); await makeDemo(f).add(); const id = (await f.db.get("SELECT id FROM restaurants WHERE phone = '9000000201'")).id, boss = await f.admin();
+  for (const [col, from, to] of [['restaurants', '90000002', '80000002'], ['riders', '90000001', '80000001']]) for (const x of await f.db.list(col, {})) await f.db.set(col, { id: x.id }, { phone: x.phone.replace(from, to) }); await f.db.del('coupons', { restaurant_id: null }); await makeDemo(f).add(); const id = (await f.db.one('restaurants', { phone: '9000000201' })).id, boss = await f.admin();
   eq((await ask('9000000201', 'partner')).code, 403); eq((await ask('9000000101', 'rider')).code, 403); const at = 'lat=25.8348&lng=72.2411', d = (await f.call('GET', `/restaurants/${id}?${at}`)).sections.flatMap((s) => s.dishes).find((x) => !x.options.some((o) => o.min)), q = () => f.call('POST', '/quote', null, { restaurantId: id, items: [{ dishId: d.id, qty: 3, choices: [] }], lat: 25.8348, lng: 72.2411 });
   assert.match((await q()).problem, /sample restaurant/); eq((await f.call('POST', `/admin/restaurants/${id}/phone`, boss, { phone: '123' })).code, 400); eq((await f.call('POST', `/admin/restaurants/${id}/phone`, boss, { phone: '9000000202' })).code, 400, 'somebody else has it'); eq((await f.call('POST', `/admin/restaurants/${id}/phone`, null, { phone: '9811113310' })).code, 401);
   eq((await f.call('POST', `/admin/restaurants/${id}/phone`, boss, { phone: '9811113310' })).code, 200); eq((await q()).problem, ''); await ask('9811113310', 'partner'); const t = (await tell('9811113310', codeOf('9811113310'), 'partner')).token; eq((await f.call('GET', '/partner/me', t)).id, id);
-  await f.db.run("UPDATE settings SET value = value - 'version' WHERE key = 'demo'"); await makeDemo(f).refresh(); eq((await f.db.get("SELECT count(*)::int n FROM restaurants WHERE name = 'Rasoi Junction' AND phone <> '8000000201'")).n, 1, 'an update makes no second one'); eq((await f.db.get('SELECT phone FROM restaurants WHERE id = $1', id)).phone, '9811113310');
+  await f.db.set('settings', { id: 'demo' }, { $unset: { 'value.version': 1 } }); await makeDemo(f).refresh(); eq(await f.db.count('restaurants', { name: 'Rasoi Junction', phone: { $ne: '8000000201' } }), 1, 'an update makes no second one'); eq((await f.db.one('restaurants', { id })).phone, '9811113310');
 });
 
 test('logins from the time of shown codes end once, the office stays', async () => {
@@ -49,7 +49,7 @@ test('logins from the time of shown codes end once, the office stays', async () 
 });
 
 test('it does not start half set up', () => {
-  const keep = { ...process.env }, set = (o) => { for (const k of ['OTP_MODE', 'OTP_API_URL', 'OTP_API_KEY', 'NODE_ENV', 'WHATSAPP_TOKEN']) delete process.env[k]; Object.assign(process.env, o); };
+  const keep = { ...process.env }, set = (o) => { for (const k of ['OTP_MODE', 'OTP_API_URL', 'OTP_API_KEY', 'NODE_ENV', 'WHATSAPP_TOKEN']) delete process.env[k]; Object.assign(process.env, { MONGODB_URI: 'mongodb://127.0.0.1/' }, o); };
   try {
     set({ OTP_MODE: 'whatsapp', OTP_API_URL: 'https://panel.example' }); assert.throws(() => loadConfig(), /OTP_API_KEY/); set({ OTP_MODE: 'whatsapp', OTP_API_URL: 'http://panel.example', OTP_API_KEY: 'x' }); assert.throws(() => loadConfig(), /https/); set({ OTP_MODE: 'dev', NODE_ENV: 'production' }); assert.throws(() => loadConfig(), /cannot be used/);
     set({ OTP_MODE: 'whatsapp', OTP_API_URL: 'https://panel.example/', OTP_API_KEY: 'x', NODE_ENV: 'production' }); eq(loadConfig().otpPanel.url, 'https://panel.example');

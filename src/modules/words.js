@@ -26,7 +26,9 @@ export function understand(raw, more = []) {
 }
 
 const tri = (s) => { const t = `  ${s} `, r = new Set(); for (let i = 0; i < t.length - 2; i++) r.add(t.slice(i, i + 3)); return r; };
-/** How alike two words are, 0 to 1. The same measure as in Postgres. */
+/** How much of what was typed is somewhere in a longer text, 0 to 1, by groups of three letters. Works for one word and for a whole sentence. */
+export function within(typed, text) { const parts = (s) => new Set(split(s).flatMap((w) => [...tri(w)])), a = parts(typed), b = parts(text); let n = 0; for (const t of a) if (b.has(t)) n++; return a.size ? n / a.size : 0; }
+/** How alike two words are, 0 to 1, by the groups of three letters they share. */
 export function alike(a, b) { const x = tri(a), y = tri(b); let n = 0; for (const t of x) if (y.has(t)) n++; return n / (x.size + y.size - n); }
 /** How many letters have to be put in, taken out, changed or swapped to get from one word to the other. */
 export function edits(a, b) {

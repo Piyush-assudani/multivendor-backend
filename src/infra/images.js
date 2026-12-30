@@ -14,7 +14,7 @@ async function fillsFrame(small) {
 }
 
 /** Re-encodes an uploaded picture. Nothing from the original file survives except the pixels, so no hidden data or scripts get through. */
-export async function saveImage(buf, dir, at = '/uploads', { cloudinary, mongo } = {}) {
+export async function saveImage(buf, dir, at = '/uploads', { cloudinary, record } = {}) {
   let name = crypto.randomBytes(12).toString('hex');
   let big, small;
   try {
@@ -32,7 +32,7 @@ export async function saveImage(buf, dir, at = '/uploads', { cloudinary, mongo }
       cloudinary.uploadWebp(big, name, 'uploads'),
       cloudinary.uploadWebp(small, `${name}-s`, 'uploads'),
     ]);
-    mongo?.record('media_assets', { publicId: main.publicId, url: main.url, thumbUrl: thumb.url, bytes: main.bytes, width: main.width, height: main.height, provider: 'cloudinary' });
+    record?.({ publicId: main.publicId, url: main.url, thumbUrl: thumb.url, bytes: main.bytes, width: main.width, height: main.height, provider: 'cloudinary' }).catch((e) => console.error('The picture is up but not listed:', e.message));
     return main.url;
   }
   await fs.mkdir(dir, { recursive: true });

@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { taken } from '../infra/db.js';
 import { makeBlocker } from '../infra/guard.js';
 import { check } from '../lib/check.js';
 import { ApiError, bad } from '../lib/errors.js';
@@ -17,7 +18,7 @@ export function makeAuth({ config, db, redis, sessions, live, audit }) {
   const who = (kind, phone) => { check.one(kind, Object.keys(TABLE), 'Choose how you want to log in'); if (typeof phone !== 'string' || !/^[6-9]\d{9}$/.test(phone)) bad('Enter a 10-digit mobile number'); return `${kind}:${phone}`; };
 
   /** A keyed hash of a number: enough to recognise it, useless to anybody who reads the table. */
-  const phoneMac = async (phone) => crypto.createHmac('sha256', (await db.get("SELECT value FROM settings WHERE key = 'secret'")).value).update(phone).digest('hex');
+  const phoneMac = async (phone) => crypto.createHmac('sha256', (await db.one('settings', { id: 'secret' })).value).update(phone).digest('hex');
 
   async function sendCode({ kind = 'customer', phone }, ip) {
     const id = who(kind, phone);
@@ -58,8 +59,8 @@ export function makeAuth({ config, db, redis, sessions, live, audit }) {
     const right = want.startsWith('panel:') ? !!panel && await panel.verify(phone, want.slice(6), code) : crypto.timingSafeEqual(Buffer.from(want), Buffer.from(mac(id, code)));
     if (!right) { await blocker.strike(ip); bad('That code is not right'); }
     if (!(await r.del(k(`otp:${id}`)))) bad('This code was already used. Ask for a new one.');
-    const p = await db.get(`INSERT INTO ${TABLE[kind]} (phone) VALUES ($1) ON CONFLICT (phone) DO UPDATE SET phone = excluded.phone RETURNING *`, phone);
-    if (kind === 'customer') { const g = await db.get('DELETE FROM gone WHERE phone_mac = $1 RETURNING refused, ordered', await phoneMac(phone)); if (g) await db.run('UPDATE users SET refused = $2, ordered = $3 WHERE id = $1', p.id, g.refused, g.ordered); }
+    const p = await db.one(TABLE[kind], { phone }) ?? await db.add(TABLE[kind], { phone }).catch((e) => { if (taken(e)) return db.one(TABLE[kind], { phone }); throw e; });
+    if (kind === 'customer') { const mark = await phoneMac(phone), g = await db.one('gone', { id: mark }); if (g) await db.tx(async (t) => { await t.set('users', { id: p.id }, { refused: g.refused, ordered: g.ordered }); await t.del('gone', { id: mark }); }); }
     return { token: await sessions.start({ kind, id: p.id, device, at: Date.now() }, DAYS) };
   }
 
@@ -70,41 +71,41 @@ export function makeAuth({ config, db, redis, sessions, live, audit }) {
     await blocker.check(ip);
     await redis.limit(`login-ip:${ip}`, 30, 15 * MIN);
     await redis.limit(`login:${email}`, 8, 15 * MIN, 'Too many tries for this account. Wait 15 minutes.');
-    const s = await db.get('SELECT * FROM staff WHERE lower(email) = $1', email), ok = await checkPassword(body.password, s?.password_hash ?? DUMMY);
+    const s = await db.one('staff', { email }), ok = await checkPassword(body.password, s?.password_hash ?? DUMMY);
     if (!s || !ok || !s.active) { await blocker.strike(ip); await audit({ actor: email, action: 'login failed', entity: 'staff', ip }); throw new ApiError(401, 'Email or password is not right'); }
     if (s.totp_secret) {
       if (body.code === undefined || body.code === '') throw new ApiError(401, 'Type the 6 digits from your authenticator app', { needCode: true });
       if (!(await spend(s, body.code))) { await blocker.strike(ip); await audit({ actor: email, action: 'second step failed', entity: 'staff', entityId: s.id, ip }); throw new ApiError(401, 'That code is not right. Wait for the next one.', { needCode: true }); }
     }
     await r.del(k(`limit:login:${email}`));
-    await db.run('UPDATE staff SET last_login_at = now() WHERE id = $1', s.id);
+    await db.set('staff', { id: s.id }, { last_login_at: Date.now() });
     await audit({ actor: s.name, action: 'logged in', entity: 'staff', entityId: s.id, ip });
     return { token: await sessions.start({ kind: 'staff', id: s.id, name: s.name, role: s.role, mustChange: s.must_change, device, at: Date.now() }, STAFF_SECONDS), me: me(s), mustChange: s.must_change };
   }
   /** Takes a code of the second step. The update lets each code through only once, also when two people send it at the same moment. */
-  const spend = async (s, code) => { const step = matches(s.totp_secret, code, s.totp_used); return step > 0 && (await db.run('UPDATE staff SET totp_used = $2 WHERE id = $1 AND totp_used < $2', s.id, step)) === 1; };
+  const spend = async (s, code) => { const step = matches(s.totp_secret, code, s.totp_used); return step > 0 && (await db.set('staff', { id: s.id, totp_used: { $lt: step } }, { totp_used: step })) === 1; };
   /** First a secret for the app on the phone; it counts only after one right code came back. */
   async function twoStart(x) {
-    const s = await db.get('SELECT email, totp_secret FROM staff WHERE id = $1', x.id); if (s.totp_secret) bad('The second step is already on');
+    const s = await db.one('staff', { id: x.id }); if (s.totp_secret) bad('The second step is already on');
     const secret = newSecret(); await r.set(k(`totp:${x.id}`), secret, 'EX', 600);
     return { secret, uri: `otpauth://totp/${encodeURIComponent(`Jhatpat:${s.email}`)}?secret=${secret}&issuer=Jhatpat` };
   }
   async function twoOn(x, body) {
     await redis.limit(`totp:${x.id}`, 10, 15 * MIN); const secret = await r.get(k(`totp:${x.id}`)); if (!secret) bad('This took too long. Start again.');
     const step = matches(secret, body.code); if (!step) bad('That code is not right. Wait for the next one.');
-    await db.run('UPDATE staff SET totp_secret = $2, totp_used = $3 WHERE id = $1', x.id, secret, step); await r.del(k(`totp:${x.id}`)); await sessions.endAll('staff', x.id, x.hash);
+    await db.set('staff', { id: x.id }, { totp_secret: secret, totp_used: step }); await r.del(k(`totp:${x.id}`)); await sessions.endAll('staff', x.id, x.hash);
   }
   async function twoOff(x, body) {
-    await redis.limit(`password:${x.id}`, 8, 15 * MIN); const s = await db.get('SELECT * FROM staff WHERE id = $1', x.id);
+    await redis.limit(`password:${x.id}`, 8, 15 * MIN); const s = await db.one('staff', { id: x.id });
     if (typeof body.password !== 'string' || !(await checkPassword(body.password, s.password_hash))) bad('Your password is not right');
     if (s.totp_secret && !(await spend(s, body.code))) bad('That code is not right. Wait for the next one.');
-    await db.run("UPDATE staff SET totp_secret = '' WHERE id = $1", x.id);
+    await db.set('staff', { id: x.id }, { totp_secret: '' });
   }
   async function changePassword(session, body) {
     await redis.limit(`password:${session.id}`, 8, 15 * MIN);
-    const s = await db.get('SELECT password_hash FROM staff WHERE id = $1', session.id);
+    const s = await db.one('staff', { id: session.id });
     if (typeof body.current !== 'string' || !(await checkPassword(body.current, s.password_hash))) bad('Your current password is not right');
-    await db.run('UPDATE staff SET password_hash = $2, must_change = false WHERE id = $1', session.id, await hashPassword(check.password(body.next)));
+    await db.set('staff', { id: session.id }, { password_hash: await hashPassword(check.password(body.next)), must_change: false });
     await sessions.endAll('staff', session.id, session.hash);
     await sessions.change(session.hash, { mustChange: false });
     live.cut(`staff:${session.id}`); // the open panel connects again by itself, others are out

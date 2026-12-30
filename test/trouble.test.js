@@ -37,7 +37,7 @@ test('when an order is cancelled late, whoever is not at fault is paid', async (
   assert.deepEqual(await due(), [k0 + m.restaurantDue, r0 + m.riderPay - 20], 'food and ride are paid, the tip is not');
   await cancel(await upTo('picked'), 'restaurant'); eq((await due())[0], k0 + m.restaurantDue); await cancel(await upTo('accepted'), 'restaurant'); await cancel(await upTo('ready'), 'platform'); eq((await due())[0], k0 + 2 * m.restaurantDue);
   const s = await get('/admin/restaurants/1/money'); ok(s.fixes.length >= 2); eq((await A('/admin/restaurants/1/settle', { expected: s.due.amount, until: s.due.until, reference: 'UTR1' })).code, 200); eq((await due())[0], 0);
-  await cancel(await upTo('picked'), 'customer'); const c = await f.cart(neha, 1, thali); eq((await A('/orders', c, neha.token)).code, 409, 'twice not at the door: no more cash'); await f.db.run("UPDATE orders SET fault = 'platform' WHERE fault = 'customer'");
+  await cancel(await upTo('picked'), 'customer'); const c = await f.cart(neha, 1, thali); eq((await A('/orders', c, neha.token)).code, 409, 'twice not at the door: no more cash'); await f.db.set('orders', { fault: 'customer' }, { fault: 'platform' });
 });
 
 test('an order never gets stuck with one rider', async () => {
@@ -47,7 +47,7 @@ test('an order never gets stuck with one rider', async () => {
   await A(`/rider/orders/${o.id}/accept`, undefined, imran); await A(`/partner/orders/${o.id}/ready`, undefined, rasoi); await A(`/rider/orders/${o.id}/picked`, undefined, imran);
   eq((await A(`/rider/orders/${o.id}/release`, { reason: 'Accident' }, imran)).code, 409, 'the food is on the bike'); await A(`/rider/orders/${o.id}/problem`, { reason: 'Accident' }, imran);
   eq((await get('/admin/dashboard')).attention[0].why, 'Rider: Accident'); eq((await A(`/admin/orders/${o.id}/rider`, { riderId: 1 })).rider.name, 'Ravi Solanki'); eq((await get('/rider/me', imran)).order, null); eq((await deliver(o)).status, 'delivered');
-  await f.db.run("UPDATE riders SET seen_at = now() - interval '11 minutes'"); await f.orders.sweep(); eq((await get('/rider/me', ravi)).online, false, 'a silent phone goes offline');
+  await f.db.set('riders', {}, { seen_at: Date.now() - 11 * 60_000 }); await f.orders.sweep(); eq((await get('/rider/me', ravi)).online, false, 'a silent phone goes offline');
 });
 
 test('the delivery code cannot be guessed', async () => {
@@ -65,7 +65,7 @@ test('deleting an account does not wipe the slate', async () => {
 
 test('who refuses food at the door does not get the wallet back, and the first rider can be paid', async () => {
   const id = (await get('/admin/customers?q=9811111111')).customers[0].id; eq((await A(`/admin/customers/${id}/credit`, { amount: 50, reason: 'Sorry' })).code, 200); eq((await A(`/admin/customers/${id}/credit`, { amount: 50, reason: 'Sorry' })).code, 409, 'a double click');
-  const has = (await get('/wallet', neha.token)).amount, o = await upTo('picked', ravi, { useWallet: true }); await cancel(o, 'customer'); eq((await get('/wallet', neha.token)).amount, has - o.bill.wallet); await f.db.run("UPDATE orders SET fault = 'platform' WHERE fault = 'customer'");
+  const has = (await get('/wallet', neha.token)).amount, o = await upTo('picked', ravi, { useWallet: true }); await cancel(o, 'customer'); eq((await get('/wallet', neha.token)).amount, has - o.bill.wallet); eq((await get(`/orders/${o.id}`, neha.token)).walletKept, true, 'and the app says so'); await f.db.set('orders', { fault: 'customer' }, { fault: 'platform' });
   const p = await upTo('picked'), before = (await get('/rider/money', ravi)).due.amount; await A('/rider/online', near, imran); await A(`/admin/orders/${p.id}/rider`, { riderId: 2, payFirst: 20 }); eq((await get('/rider/money', ravi)).due.amount, before + 20); eq((await get('/rider/me', imran)).order.foodWith.name, 'Ravi Solanki'); ok((await get('/rider/notices', ravi)).notices[0].title.includes('went to Imran')); eq((await A(`/rider/orders/${p.id}/collected`, undefined, imran)).foodWith, null); await deliver(p, { paid: 'cash' }, imran);
 });
 
@@ -83,7 +83,7 @@ test('nobody can lock the delivery code of another rider', async () => {
 
 test('a number is one account, whatever is sent', async () => {
   for (const phone of [['9811111111'], { a: 1 }, 9811111111, ' 9811111111']) eq((await A('/auth/otp', { phone }, null)).code, 400);
-  await assert.rejects(f.db.run("INSERT INTO users (phone) VALUES ('{\"98\"}')")); eq((await get('/restaurants?lat=23.03&lng=72.517&sort=constructor', null)).code, 200);
+  await assert.rejects(f.db.add('users', { phone: '{"98"}' })); eq((await get('/restaurants?lat=23.03&lng=72.517&sort=constructor', null)).code, 200);
 });
 
 test('a complaint becomes wallet money, and the wallet pays for the next order', async () => {
@@ -98,28 +98,28 @@ test('a complaint becomes wallet money, and the wallet pays for the next order',
 
 test('an order for later never rings a closed kitchen', async () => {
   const ist = new Date(Date.now() + 330 * 60_000), tomorrow = Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate() + 1, 10) - 330 * 60_000;
-  await f.db.run('UPDATE restaurants SET opens = 600, closes = 1380 WHERE id = 1'); ok((await f.cart(neha, 1, thali, { when: tomorrow })).q.problem, 'at opening time nothing is cooked yet'); eq((await f.cart(neha, 1, thali, { when: tomorrow + 90 * 60_000 })).q.problem, ''); await f.db.run('UPDATE restaurants SET opens = 0, closes = 1440 WHERE id = 1');
-  const o = await order({ when: Date.now() + 5 * 3600_000 }); await A('/partner/open', { open: false }, rasoi); await f.db.run("UPDATE orders SET scheduled_for = now() + interval '20 minutes' WHERE id = $1", o.id); await f.db.run('UPDATE restaurants SET missed = 0 WHERE id = 1');
-  await Promise.all([f.orders.sweep(), f.orders.sweep()]); eq((await get(`/orders/${o.id}`, neha.token)).status, 'cancelled'); eq((await f.db.get('SELECT missed FROM restaurants WHERE id = 1')).missed, 0, 'not the fault of the kitchen'); await A('/partner/open', { open: true }, rasoi);
+  await f.db.set('restaurants', { id: 1 }, { opens: 600, closes: 1380 }); ok((await f.cart(neha, 1, thali, { when: tomorrow })).q.problem, 'at opening time nothing is cooked yet'); eq((await f.cart(neha, 1, thali, { when: tomorrow + 90 * 60_000 })).q.problem, ''); await f.db.set('restaurants', { id: 1 }, { opens: 0, closes: 1440 });
+  const o = await order({ when: Date.now() + 5 * 3600_000 }); await A('/partner/open', { open: false }, rasoi); await f.db.set('orders', { id: o.id }, { scheduled_for: Date.now() + 20 * 60_000 }); await f.db.set('restaurants', { id: 1 }, { missed: 0 });
+  await Promise.all([f.orders.sweep(), f.orders.sweep()]); eq((await get(`/orders/${o.id}`, neha.token)).status, 'cancelled'); eq((await f.db.one('restaurants', { id: 1 })).missed, 0, 'not the fault of the kitchen'); await A('/partner/open', { open: true }, rasoi);
 });
 
 test('an order for later waits, then rings in time', async () => {
   const at = Date.now() + 5 * 3600_000; ok((await f.cart(neha, 1, thali, { when: Date.now() + 60_000 })).q.problem); ok((await f.cart(neha, 1, thali, { when: Date.now() + 4 * 86400_000 })).q.problem);
   const o = await order({ when: at }); eq(o.status, 'scheduled'); eq((await get('/partner/orders', rasoi)).orders.filter((x) => x.id === o.id).length, 0); await f.orders.sweep(); eq((await get(`/orders/${o.id}`, neha.token)).status, 'scheduled');
-  await f.db.run("UPDATE orders SET scheduled_for = now() + interval '30 minutes' WHERE id = $1", o.id); await f.orders.sweep(); eq((await get(`/orders/${o.id}`, neha.token)).status, 'placed'); await A(`/orders/${o.id}/cancel`, {}, neha.token);
+  await f.db.set('orders', { id: o.id }, { scheduled_for: Date.now() + 30 * 60_000 }); await f.orders.sweep(); eq((await get(`/orders/${o.id}`, neha.token)).status, 'placed'); await A(`/orders/${o.id}/cancel`, {}, neha.token);
 });
 
 test('a rider hears why an order is gone, and a dish comes back when the kitchen opens', async () => {
   const o = await upTo('taken'); await cancel(o, 'platform'); const n = (await get('/rider/notices', ravi)).notices[0]; ok(n.title.includes('was cancelled') && n.text.includes('Test reason'));
-  await f.db.run('UPDATE restaurants SET opens = 600 WHERE id = 1'); const back = new Date((await A(`/partner/dishes/${thaliId}`, { available: false, hours: -1 }, rasoi, 'PATCH')).backAt + 330 * 60_000); eq(back.getUTCHours(), 10); ok(back > Date.now()); await A(`/partner/dishes/${thaliId}`, { available: true }, rasoi, 'PATCH'); await f.db.run('UPDATE restaurants SET opens = 0 WHERE id = 1');
+  await f.db.set('restaurants', { id: 1 }, { opens: 600 }); const back = new Date((await A(`/partner/dishes/${thaliId}`, { available: false, hours: -1 }, rasoi, 'PATCH')).backAt + 330 * 60_000); eq(back.getUTCHours(), 10); ok(back > Date.now()); await A(`/partner/dishes/${thaliId}`, { available: true }, rasoi, 'PATCH'); await f.db.set('restaurants', { id: 1 }, { opens: 0 });
 });
 
 test('days off, more time, dishes that come back, and a kitchen that does not answer', async () => {
-  const day = new Date(Date.now() + 330 * 60_000).getUTCDay(); await f.db.run('UPDATE restaurants SET off_days = $1 WHERE id = 1', [day]); eq((await get('/partner/me', rasoi)).nowOpen, false); await f.db.run("UPDATE restaurants SET off_days = '{}' WHERE id = 1");
+  const day = new Date(Date.now() + 330 * 60_000).getUTCDay(); await f.db.set('restaurants', { id: 1 }, { off_days: [day] }); eq((await get('/partner/me', rasoi)).nowOpen, false); await f.db.set('restaurants', { id: 1 }, { off_days: [] });
   const o = await upTo('accepted'), eta = (await get(`/orders/${o.id}`, neha.token)).etaAt; eq((await A(`/partner/orders/${o.id}/more`, { minutes: 10 }, rasoi)).etaAt, eta + 600_000); eq((await A(`/orders/${o.id}/cancel`, {}, neha.token)).code, 409);
-  await f.db.run("UPDATE orders SET eta_at = now() - interval '31 minutes' WHERE id = $1", o.id); eq((await A(`/orders/${o.id}/cancel`, {}, neha.token)).status, 'cancelled', 'very late, so free');
-  eq((await A(`/partner/dishes/${thaliId}`, { available: false, hours: 2 }, rasoi, 'PATCH')).available, false); await f.db.run("UPDATE dishes SET back_at = now() - interval '1 minute' WHERE id = $1", thaliId); await f.restaurants.bringBack(); eq((await get('/partner/menu', rasoi)).sections[0].dishes[1].available, true);
-  for (let i = 0; i < 3; i++) { const x = await order(); await f.db.run("UPDATE orders SET asked_at = now() - interval '9 minutes' WHERE id = $1", x.id); await f.orders.sweep(); } eq((await get('/partner/me', rasoi)).open, false); await A('/partner/open', { open: true }, rasoi);
+  await f.db.set('orders', { id: o.id }, { eta_at: Date.now() - 31 * 60_000 }); eq((await A(`/orders/${o.id}/cancel`, {}, neha.token)).status, 'cancelled', 'very late, so free');
+  eq((await A(`/partner/dishes/${thaliId}`, { available: false, hours: 2 }, rasoi, 'PATCH')).available, false); await f.db.set('dishes', { id: thaliId }, { back_at: Date.now() - 60_000 }); await f.restaurants.bringBack(); eq((await get('/partner/menu', rasoi)).sections[0].dishes[1].available, true);
+  for (let i = 0; i < 3; i++) { const x = await order(); await f.db.set('orders', { id: x.id }, { asked_at: Date.now() - 9 * 60_000 }); await f.orders.sweep(); } eq((await get('/partner/me', rasoi)).open, false); await A('/partner/open', { open: true }, rasoi);
 });
 
 test('slips of the finger, any word order, and coupons that no longer count', async () => {

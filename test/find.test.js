@@ -51,7 +51,7 @@ test('what somebody ordered before comes higher, only for them', async () => {
   const me = await f.customer('9811111121'), home = (t) => f.call('GET', `/home?${AT}`, t), last = (await home()).restaurants.filter((r) => r.open).at(-1);
   const menu = (await f.call('GET', `/restaurants/${last.id}?${AT}`)).sections.flatMap((s) => s.dishes), d = menu[0], items = [{ dishId: d.id, qty: 3, choices: d.options.filter((o) => o.min).map((o) => ({ group: o.name, item: o.items[0].name })) }];
   const before = (await home(me.token)).restaurants.findIndex((r) => r.id === last.id), o = await f.call('POST', '/orders', me.token, await f.cart(me, last.id, items)); eq(o.code, 200, o.error);
-  await f.db.run("UPDATE orders SET status = 'delivered', delivered_at = now() - interval '1 hour' WHERE id = $1", o.id); await f.redis.forget(`history:${(await f.call('GET', '/me', me.token)).id}`);
+  await f.db.set('orders', { id: o.id }, { status: 'delivered', delivered_at: Date.now() - 3600_000 }); await f.redis.forget(`history:${(await f.call('GET', '/me', me.token)).id}`);
   const h = await home(me.token), now = h.restaurants.findIndex((r) => r.id === last.id); ok(now < before, `${before} to ${now}`); eq(h.restaurants[now].tag, 'You ordered here before'); ok(h.forYou.length && h.forYou.every((x) => x.restaurantId !== last.id)); ok(!(await home()).restaurants.some((r) => /You ordered/.test(r.tag)));
 
   // the reminder to rate it: once, by day only, and not for who does not want it
@@ -67,4 +67,9 @@ test('messages of the office reach the right people, at the right time', async (
   const later = await send({ title: 'Tomorrow only', who: 'all', sendAt: Date.now() + 86_400_000 }); await f.news.send(new Date()); eq((await f.call('DELETE', `/admin/campaigns/${later.id}`, boss)).code, 200); await f.news.send(NOON); eq(await got(buyer, 'Tomorrow only'), 0); eq((await f.call('DELETE', `/admin/campaigns/${c.id}`, boss)).code, 404);
   for (const b of [{ go: 'restaurant', value: '99999' }, { go: 'https://evil.example' }, { who: 'everybody' }, { image: 'https://x.example/a.png' }, { title: '' }, { go: 'cuisine', value: '' }]) eq((await send(b)).code, 400, JSON.stringify(b)); eq((await f.call('POST', '/admin/campaigns', fresh, {})).code, 401);
   const l = await f.call('GET', '/admin/campaigns', boss); ok(l.campaigns.length >= 3 && l.sizes.all >= 3);
+});
+
+test('a whole sentence still gets ideas, and nonsense gets none', async () => {
+  for (const q of ['veg biryani under 250', 'non veg']) ok((await f.call('GET', `/suggest?${AT}&q=${encodeURIComponent(q)}`)).list.length, q);
+  eq((await f.call('GET', `/suggest?${AT}&q=xyzzyq`)).list.length, 0);
 });

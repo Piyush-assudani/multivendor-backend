@@ -1,6 +1,6 @@
 {
   "name": "jhatpat-food-server",
-  "version": "4.5.1",
+  "version": "4.6.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -8,11 +8,14 @@
   },
   "scripts": {
     "start": "node src/index.js",
-    "test": "node --test --test-timeout=60000 \"test/*.test.js\"",
+    "test": "node test/run.js",
     "ready": "node scripts/ready.js",
-    "backup": "scripts/backup.sh",
+    "backup": "node scripts/backup.js",
+    "restore": "node scripts/restore.js",
+    "from-postgres": "node scripts/from-postgres.js",
     "demo": "node scripts/demo.js",
     "photos": "node scripts/add-photos.js",
+    "web": "node scripts/web.js",
     "api-doc": "node scripts/api-doc.js",
     "whatsapp-template": "node scripts/whatsapp-template.js"
   },
@@ -31,6 +34,7 @@
     "socket.io": "^4.8.4"
   },
   "devDependencies": {
+    "mongodb-memory-server-core": "^12.1.0",
     "socket.io-client": "^4.8.4"
   },
   "overrides": {

@@ -7,18 +7,19 @@ import { parseCloudinaryConfig } from './infra/cloudinary.js';
 export const serverRoot = path.resolve(import.meta.dirname, '..');
 
 /** Raise it with every release. Saved answers of another version are never read. */
-export const version = '4.5.1';
+export const version = '4.6.0';
 
 export function loadConfig(over = {}) {
   const envPath = path.join(serverRoot, '.env');
-  if (!process.env.DATABASE_URL && !fs.existsSync(envPath)) {
+  if (!process.env.MONGODB_URI && !fs.existsSync(envPath)) {
     const example = fs.readFileSync(path.join(serverRoot, '.env.example'), 'utf8');
     fs.writeFileSync(envPath, example.replace('ADMIN_PASSWORD=', `ADMIN_PASSWORD=${crypto.randomBytes(9).toString('base64url')}`), { mode: 0o600 });
     console.log(`Created ${envPath} with a new admin password.`);
   }
   if (fs.existsSync(envPath)) process.loadEnvFile(envPath);
   const e = process.env, production = e.NODE_ENV === 'production';
-  const otpMode = e.OTP_MODE ?? 'off';
+  // a key for the WhatsApp panel is all it takes: with it, codes are really sent and never shown on the screen
+  const otpMode = e.OTP_API_KEY && e.OTP_API_URL && e.OTP_MODE !== 'off' ? 'whatsapp' : e.OTP_MODE ?? 'off';
   if (production && otpMode === 'dev') throw new Error('OTP_MODE=dev shows login codes to anyone. It cannot be used with NODE_ENV=production.');
   const whatsapp = { api: e.WHATSAPP_API || 'https://graph.facebook.com', version: e.WHATSAPP_VERSION || 'v27.0', token: e.WHATSAPP_TOKEN || '', phoneId: e.WHATSAPP_PHONE_ID || '', template: e.WHATSAPP_TEMPLATE || 'login_code', lang: e.WHATSAPP_LANG || 'en_US' };
   if (!['dev', 'whatsapp', 'off'].includes(otpMode)) throw new Error('OTP_MODE is dev, whatsapp or off.');
@@ -33,10 +34,11 @@ export function loadConfig(over = {}) {
   if (review.phone && !(/^[6-9]\d{9}$/.test(review.phone) && /^\d{6}$/.test(review.code) && !/^(\d)\1+$|^123456$/.test(review.code))) throw new Error('REVIEW_PHONE needs a 10-digit number and REVIEW_CODE 6 digits that are not easy to guess.');
   const host = e.HOST || '127.0.0.1';
   if (otpMode === 'dev' && host !== '127.0.0.1' && host !== 'localhost') console.warn('OTP_MODE=dev shows login codes to everyone who can reach this server. Only for testing on your own Wi-Fi.');
+  if (!/^mongodb(\+srv)?:\/\//.test(over.mongoUrl ?? e.MONGODB_URI ?? '')) throw new Error('MONGODB_URI is missing in server/.env. All orders, customers and money are stored there.');
   return {
     devPhones: (e.DEV_PHONES || '').split(',').map((s) => s.trim()).filter(Boolean), adminIps: (e.ADMIN_IPS || '').split(',').map((s) => s.trim()).filter(Boolean), review, mapTiles: e.MAP_TILES || 'https://tile.openstreetmap.org', whatsapp, otpPanel: otpMode === 'whatsapp' ? otpPanel : null, production, port: Number(e.PORT || 4050), host: e.HOST || '127.0.0.1', otpBudget: Number(e.OTP_PER_HOUR || 500), otpPerDay: Number(e.OTP_PER_DAY || 2000), version, cacheSeconds: Number(e.CACHE_SECONDS ?? 15),
-    workers: Math.max(1, Number(e.WORKERS || (production ? Math.min(4, os.availableParallelism()) : 1))), dbPool: Number(e.DB_POOL || 10), guestLimit: Number(e.GUEST_LIMIT || 1200), trustProxy: Number(e.TRUST_PROXY || 0) || false,
-    databaseUrl: e.DATABASE_URL || 'postgres://127.0.0.1:5432/jhatpat_food', redisUrl: e.REDIS_URL || 'redis://127.0.0.1:6379/7',
+    workers: Math.max(1, Number(e.WORKERS || (production ? Math.min(4, os.availableParallelism()) : 1))), dbPool: Number(e.DB_POOL || 20), guestLimit: Number(e.GUEST_LIMIT || 1200), trustProxy: Number(e.TRUST_PROXY || 0) || false,
+    redisUrl: e.REDIS_URL || 'redis://127.0.0.1:6379/7',
     mongoUrl: (e.MONGODB_URI || '').trim(), mongoDb: (e.MONGODB_DB || 'multivendor').trim(),
     cloudinary: parseCloudinaryConfig(e),
     prefix: e.APP_PREFIX || 'jhatpat_food',

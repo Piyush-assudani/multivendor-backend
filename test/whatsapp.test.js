@@ -30,3 +30,8 @@ test('the server does not start half set up', () => {
   process.env.OTP_API_URL = ''; process.env.OTP_API_KEY = ''; // whatever this computer's .env says
   try { assert.throws(() => loadConfig(), /WHATSAPP_TOKEN/); } finally { process.env.OTP_MODE = was; }
 });
+
+test('the key of the panel is all it takes: codes are real then, whatever OTP_MODE says', () => {
+  const old = { ...process.env }; Object.assign(process.env, { OTP_MODE: 'dev', OTP_API_URL: 'https://panel.example.com', OTP_API_KEY: 'test', NODE_ENV: 'production' });
+  try { const c = loadConfig({ mongoUrl: 'mongodb://127.0.0.1/' }); assert.equal(c.otpMode, 'whatsapp'); assert.equal(c.otpPanel.url, 'https://panel.example.com'); } finally { for (const k of Object.keys(process.env)) if (!(k in old)) delete process.env[k]; Object.assign(process.env, old); }
+});
