@@ -23,6 +23,7 @@ export default function ({ auth, intelligence, app, on, db, sessions, live, rest
   on('POST', '/api/partner/dishes/sort', 'partner', ({ x, body }) => restaurants.sortDishes(x.id, body));
   on('GET', '/api/partner/numbers', 'partner', ({ x }) => restaurants.numbers(x.id));
   on('GET', '/api/partner/insights', 'partner', ({ x }) => intelligence.partnerInsights(x.id));
+  on('GET', '/api/partner/aerobar', 'partner', ({ x }) => intelligence.partnerAerobar(x.id));
   on('DELETE', '/api/partner/dishes/:id', 'partner', ({ x, id }) => restaurants.removeDish(x.id, id));
   on('GET', '/api/partner/orders', 'partner', async ({ x, q }) => {
     const rows = q.past === '1' ? await db.list('orders', { restaurant_id: x.id, status: { $in: ['picked', 'delivered', 'cancelled'] }, id: { $lt: check.num(q.before, Number.MAX_SAFE_INTEGER) } }, { sort: { id: -1 }, limit: 30, project: { _id: 1 } }) : await db.list('orders', { restaurant_id: x.id, status: { $in: ['placed', 'accepted', 'ready'] } }, { sort: { id: 1 }, limit: 80, project: { _id: 1 } });

@@ -15,7 +15,12 @@ export default function ({ live, content, growth, intelligence, app, on, db, red
   on('GET', '/api/search', 'open', async ({ q, x, ip }) => { await redis.limit(`search:${ip}`, 600, 60_000); return restaurants.search(q, me(x), me(x) ?? ip); });
   /** Asked with every letter, so it has a limit of its own. */
   on('GET', '/api/suggest', 'open', async ({ q, ip }) => { await redis.limit(`suggest:${ip}`, 900, 60_000); return restaurants.suggest(q); });
-  on('POST', '/api/quote', 'open', async ({ body, x }) => (await quote(db, await settings(), body, x?.kind === 'customer' ? x.id : null, { suggest: (await content.all()).features.suggest })).public);
+  on('POST', '/api/quote', 'open', async ({ body, x }) => {
+    const uid = x?.kind === 'customer' ? x.id : null;
+    const q = (await quote(db, await settings(), body, uid, { suggest: (await content.all()).features.suggest })).public;
+    const cod = await intelligence.codEligibility(uid, q.bill.total);
+    return { ...q, ...cod };
+  });
   const address = (a) => ({ id: a.id, label: a.label, name: a.name, phone: a.phone, line1: a.line1, area: a.area, landmark: a.landmark, lat: a.lat, lng: a.lng });
   on('GET', '/api/me', 'customer', async ({ x }) => {
     await sessions.keep(x.hash, 60 * 86400);
@@ -24,6 +29,7 @@ export default function ({ live, content, growth, intelligence, app, on, db, red
   });
   on('GET', '/api/offers', 'open', ({ q, x }) => restaurants.offers(q, me(x)));
   on('GET', '/api/me/for-you', 'customer', ({ x }) => intelligence.forYou(x.id));
+  on('GET', '/api/aerobar', 'customer', ({ x }) => intelligence.customerAerobar(x.id));
   on('GET', '/api/me/reviews', 'customer', async ({ x }) => { const l = await db.list('reviews', { user_id: x.id }, { sort: { at: -1 }, limit: 100 }), r = await shops(l); return { reviews: l.map((v) => ({ orderId: v.id, restaurantId: v.restaurant_id, restaurant: r.get(v.restaurant_id).name, image: r.get(v.restaurant_id).image, stars: v.stars, text: v.text, reply: v.reply, at: v.at })) }; });
   on('GET', '/api/me/logins', 'customer', async ({ x }) => ({ logins: await sessions.list('customer', x.id, x.hash) }));
   /** Every other phone and browser has to log in again. */

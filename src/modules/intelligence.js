@@ -227,5 +227,67 @@ export function makeIntelligence({ db, redis, live }) {
     }
   }
 
-  return { recordSignals, riskList, partnerInsights, forYou, checkDelays };
+  /** Floating bottom bar (Aerobar) for customer app: live orders + unrated recent delivery prompt. */
+  async function customerAerobar(userId) {
+    const [active, recentDelivered] = await Promise.all([
+      db.list('orders', { user_id: userId, status: { $in: ['scheduled', 'placed', 'accepted', 'ready', 'picked'] } }, { sort: { id: -1 }, limit: 3, project: { restaurant_id: 1, status: 1, eta_at: 1, total: 1 } }),
+      db.list('orders', { user_id: userId, status: 'delivered', delivered_at: { $gt: Date.now() - 7 * DAY_MS } }, { sort: { id: -1 }, limit: 5, project: { restaurant_id: 1, delivered_at: 1 } }),
+    ]);
+
+    const restIds = [...new Set([...active, ...recentDelivered].map((o) => o.restaurant_id))];
+    const restMap = restIds.length
+      ? new Map((await db.list('restaurants', { id: { $in: restIds } }, { project: { name: 1, image: 1 } })).map((r) => [r.id, r]))
+      : new Map();
+
+    const items = active.map((o) => ({
+      type: 'active_order',
+      orderId: o.id,
+      status: o.status,
+      etaAt: o.eta_at,
+      restaurant: restMap.get(o.restaurant_id)?.name ?? 'Restaurant',
+      image: restMap.get(o.restaurant_id)?.image ?? '',
+    }));
+
+    if (recentDelivered.length) {
+      const reviewed = new Set((await db.list('reviews', { id: { $in: recentDelivered.map((o) => o.id) } }, { project: { _id: 1 } })).map((r) => r.id));
+      const unrated = recentDelivered.find((o) => !reviewed.has(o.id));
+      if (unrated) {
+        items.push({
+          type: 'rate_order',
+          orderId: unrated.id,
+          restaurant: restMap.get(unrated.restaurant_id)?.name ?? 'Restaurant',
+          image: restMap.get(unrated.restaurant_id)?.image ?? '',
+          deliveredAt: unrated.delivered_at,
+        });
+      }
+    }
+    return { items };
+  }
+
+  /** Urgent action alerts (Partner Aerobar): late KPT orders, missing FSSAI, high sold-out ratio. */
+  async function partnerAerobar(restaurantId) {
+    const [r, insights] = await Promise.all([db.one('restaurants', { id: restaurantId }) ?? missing(), partnerInsights(restaurantId)]);
+    const alerts = [];
+    for (const late of insights.lateAlerts) {
+      alerts.push({ type: 'kpt_delay', severity: late.severity, orderId: late.orderId, title: `Order #${late.orderId} is ${late.overMins}m past prep time`, action: 'mark_ready' });
+    }
+    if (!r.fssai) alerts.push({ type: 'fssai_missing', severity: 'warning', title: 'Add your FSSAI licence number', action: 'edit_profile' });
+    if (insights.menuHealth.noPhotoCount >= 3) alerts.push({ type: 'menu_photos', severity: 'info', title: `${insights.menuHealth.noPhotoCount} dishes have no photo`, action: 'open_menu' });
+    return { alerts };
+  }
+
+  /** COD eligibility guard: checks repeat customer-fault cancellations, high device risk, and max COD limit. */
+  async function codEligibility(userId, total, codMax = 2500) {
+    if (total > codMax) return { codAllowed: false, codReason: `Cash on delivery is available up to ₹${codMax}.` };
+    if (!userId) return { codAllowed: true, codReason: '' };
+    const [u, sig] = await Promise.all([
+      db.one('users', { id: userId }, { project: { refused: 1 } }),
+      db.one('device_signals', { person_key: `customer:${userId}` }, { sort: { at: -1 }, project: { risk: 1, flags: 1 } }),
+    ]);
+    if ((u?.refused ?? 0) >= 2) return { codAllowed: false, codReason: 'Cash on delivery is paused after repeated cancellations.' };
+    if ((sig?.risk ?? 0) >= 60) return { codAllowed: false, codReason: 'Cash on delivery is unavailable on this device right now.' };
+    return { codAllowed: true, codReason: '' };
+  }
+
+  return { recordSignals, riskList, partnerInsights, forYou, checkDelays, customerAerobar, partnerAerobar, codEligibility };
 }

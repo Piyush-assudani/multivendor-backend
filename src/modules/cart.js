@@ -86,7 +86,7 @@ export async function quote(t, s, body, userId, { lock = false, suggest = false 
     restaurant: r, when, address: at, lines, coupon: use?.c ?? null, metres,
     money: { commission, commissionGst, restaurantDue: itemTotal + packing - byRestaurant - commission - commissionGst, riderPay: riderPay(s, metres) + tip },
     public: {
-      lines: lines.map((l) => ({ index: l.index, price: l.price, total: l.total })), changes, ...(suggest ? { add } : {}), couponError, problem, metres, minutes, walletHas: have, hours: { opens: r.opens, closes: r.closes, offDays: r.off_days, shut: !r.open },
+      lines: lines.map((l) => ({ index: l.index, price: l.price, total: l.total })), changes, ...(suggest ? { add } : {}), couponError, problem, metres, minutes, etaRange: { min: Math.max(10, minutes - 3), max: minutes + 5 }, walletHas: have, hours: { opens: r.opens, closes: r.closes, offDays: r.off_days, shut: !r.open },
       coupons: lock ? undefined : tried.filter((x) => !(x.c.first_order && mine?.orders)).map((x) => ({ code: x.c.code, title: x.c.title, error: x.error ?? '', saves: x.error ? 0 : x.freeDelivery ? fullDelivery : x.off })),
       bill: { itemTotal, packing, discount, coupon: use ? code : '', delivery, fullDelivery, ...(surge ? { surge, surgeReason: s.surgeReason || 'High demand' } : {}), platform, gst, tax, tip, wallet, total },
     },
