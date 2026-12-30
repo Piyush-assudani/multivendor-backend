@@ -1,3 +1,4 @@
+import { DEMO_PHONES } from './demo.js';
 import { check } from '../lib/check.js';
 import { ApiError, bad, missing } from '../lib/errors.js';
 import { spot } from './settings.js';
@@ -72,7 +73,7 @@ export async function quote(t, s, body, userId, { lock = false, suggest = false 
   const gst = tax[0].amount + tax[1].amount, sum = itemTotal + packing - discount + delivery + platform + gst + tip;
   const have = userId ? Math.max(0, (await t.get('SELECT COALESCE(sum(amount), 0)::int n FROM wallet WHERE user_id = $1', userId)).n) : 0, wallet = body.useWallet ? Math.min(have, sum) : 0, total = sum - wallet;
   const minutes = r.prep_minutes + (when ? 0 : r.rush) + travelMinutes(metres), soon = when && when.getTime() < Date.now() + (minutes + 10) * 60_000, far = when && when.getTime() > Date.now() + 2 * 86400_000;
-  const problem = !s.open ? s.closedMessage : soon ? 'Choose a later time, or order for now' : far ? 'You can order at most two days ahead' : !r.now_open ? `${r.name} is closed ${when ? 'at that time' : 'right now'}` : at && metres > s.maxKm * 1000 ? `${r.name} is too far from this address` : itemTotal < r.min_order ? `The smallest order here is ₹${r.min_order}` : '';
+  const problem = s.production && DEMO_PHONES.has(r.phone) ? 'This is a sample restaurant. You cannot order here yet.' : !s.open ? s.closedMessage : soon ? 'Choose a later time, or order for now' : far ? 'You can order at most two days ahead' : !r.now_open ? `${r.name} is closed ${when ? 'at that time' : 'right now'}` : at && metres > s.maxKm * 1000 ? `${r.name} is too far from this address` : itemTotal < r.min_order ? `The smallest order here is ₹${r.min_order}` : '';
   // what goes well with it: small things of the same kitchen that need no choice
   const add = suggest && lines.length ? await t.all("SELECT id, name, image, diet, price FROM dishes d WHERE restaurant_id = $1 AND deleted_at IS NULL AND available AND NOT (id = ANY($2::bigint[])) AND price <= 200 AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(d.options) g WHERE (g->>'min')::int > 0) AND ($3 OR diet = 'veg') ORDER BY sold DESC, price, id LIMIT 6", rid, asks.map((a) => a.dishId), lines.some((l) => l.dish.diet !== 'veg')) : [];
   const commission = Math.round(((itemTotal - byRestaurant) * r.commission_bps) / 10000), commissionGst = Math.round((commission * s.commissionGst) / 100);

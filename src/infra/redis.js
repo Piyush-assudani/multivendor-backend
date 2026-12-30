@@ -54,6 +54,17 @@ export function makeSessions(redis) {
     /** A phone that is used stays logged in. */
     keep: (hash, seconds) => r.expire(k(`session:${hash}`), seconds),
     end: (hash) => r.del(k(`session:${hash}`)),
+    /** Where this person is logged in: the phone, since when, and whether it is this one. Never the token or its hash. */
+    async list(kind, id, own) {
+      const owner = k(`sessions:${kind}:${id}`), all = await r.smembers(owner), out = [], dead = [];
+      for (const h of all) { const v = await r.get(k(`session:${h}`)); if (v) { const s = JSON.parse(v); out.push({ device: s.device || 'Unknown device', at: s.at ?? null, here: h === own }); } else dead.push(h); }
+      if (dead.length) await r.srem(owner, ...dead); return out.sort((a, b) => b.here - a.here || (b.at ?? 0) - (a.at ?? 0));
+    },
+    /** Once, when real codes begin: ends every login of customers, restaurants and riders from the time before. */
+    async onlyReal(db) {
+      if (!await db.run("INSERT INTO settings (key, value) VALUES ('real_logins', to_jsonb(now())) ON CONFLICT (key) DO NOTHING")) return false;
+      let at = '0'; do { const [next, keys] = await r.scan(at, 'MATCH', k('session:*'), 'COUNT', 500); at = next; for (const key of keys) { const v = await r.get(key); if (v && JSON.parse(v).kind !== 'staff') await r.del(key); } } while (at !== '0'); return true;
+    },
     async endAll(kind, id, except) {
       const owner = k(`sessions:${kind}:${id}`), all = (await r.smembers(owner)).filter((h) => h !== except);
       if (all.length) await r.multi().del(...all.map((h) => k(`session:${h}`))).srem(owner, ...all).exec();

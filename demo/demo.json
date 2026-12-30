@@ -1,61 +1,26 @@
 {
-  "about": "Made-up data to show the apps to somebody. Change names, prices and numbers here. Places are steps in degrees from DEMO_AT.",
+  "about": "Made-up restaurants to show the apps to somebody. Change names, prices, areas and places here and raise the version: the next start moves what is there already.",
+  "version": 3,
   "areas": [
     {
-      "name": "Main Market",
-      "from": [
-        0,
-        0
-      ]
+      "name": "Balotra",
+      "lat": 25.8348,
+      "lng": 72.2411
     },
     {
-      "name": "Station Road",
-      "from": [
-        0.008,
-        0.012
-      ]
+      "name": "Housing Board",
+      "lat": 25.8445,
+      "lng": 72.2335
     },
     {
-      "name": "Civil Lines",
-      "from": [
-        -0.018,
-        -0.006
-      ]
+      "name": "Jasol",
+      "lat": 25.8195,
+      "lng": 72.2113
     },
     {
-      "name": "Gandhi Chowk",
-      "from": [
-        0.01,
-        -0.005
-      ]
-    },
-    {
-      "name": "Nehru Nagar",
-      "from": [
-        -0.017,
-        0.011
-      ]
-    },
-    {
-      "name": "Shastri Nagar",
-      "from": [
-        0.006,
-        0.044
-      ]
-    },
-    {
-      "name": "Subhash Nagar",
-      "from": [
-        -0.022,
-        0.005
-      ]
-    },
-    {
-      "name": "Patel Colony",
-      "from": [
-        0.02,
-        -0.01
-      ]
+      "name": "Pachpadra",
+      "lat": 25.9219,
+      "lng": 72.2532
     }
   ],
   "restaurants": [
@@ -68,12 +33,8 @@
         "Thali"
       ],
       "pureVeg": false,
-      "area": "Main Market",
-      "address": "Shop 3, Main Market",
-      "from": [
-        -0.0009,
-        -0.0022
-      ],
+      "area": "Balotra",
+      "address": "Shop 3, near the station",
       "fssai": "10000000000001",
       "priceForTwo": 450,
       "prepMinutes": 22,
@@ -290,7 +251,9 @@
           ]
         }
       ],
-      "scene": "sw-paneer"
+      "scene": "sw-paneer",
+      "lat": 25.8336,
+      "lng": 72.2432
     },
     {
       "phone": "9000000202",
@@ -301,12 +264,8 @@
         "North Indian"
       ],
       "pureVeg": false,
-      "area": "Station Road",
-      "address": "Shop 4, Station Road",
-      "from": [
-        0.0069,
-        0.0132
-      ],
+      "area": "Balotra",
+      "address": "Shop 4, Main Bazaar",
       "fssai": "10000000000002",
       "priceForTwo": 550,
       "prepMinutes": 28,
@@ -487,7 +446,9 @@
           ]
         }
       ],
-      "scene": "sw-biryani"
+      "scene": "sw-biryani",
+      "lat": 25.8372,
+      "lng": 72.2395
     },
     {
       "phone": "9000000203",
@@ -498,17 +459,20 @@
         "Healthy"
       ],
       "pureVeg": true,
-      "area": "Nehru Nagar",
-      "address": "Shop 5, Nehru Nagar",
-      "from": [
-        -0.0159,
-        0.0097
-      ],
+      "area": "Housing Board",
+      "address": "Shop 5, Housing Board",
       "fssai": "10000000000003",
       "priceForTwo": 250,
       "prepMinutes": 15,
       "packingFee": 10,
-      "offer": null,
+      "offer": {
+        "code": "DOSA15",
+        "title": "15% off up to ₹50",
+        "type": "percent",
+        "value": 15,
+        "maxDiscount": 50,
+        "minOrder": 149
+      },
       "menu": [
         {
           "section": "Dosa",
@@ -626,7 +590,9 @@
           ]
         }
       ],
-      "scene": "sw-dosa"
+      "scene": "sw-dosa",
+      "lat": 25.8453,
+      "lng": 72.2347
     },
     {
       "phone": "9000000204",
@@ -637,12 +603,8 @@
         "Sandwiches"
       ],
       "pureVeg": false,
-      "area": "Civil Lines",
-      "address": "Shop 6, Civil Lines",
-      "from": [
-        -0.0167,
-        -0.0044
-      ],
+      "area": "Balotra",
+      "address": "Shop 6, Samdari Road",
       "fssai": "10000000000004",
       "priceForTwo": 500,
       "prepMinutes": 20,
@@ -861,7 +823,9 @@
           ]
         }
       ],
-      "scene": "sw-pizza"
+      "scene": "sw-pizza",
+      "lat": 25.8315,
+      "lng": 72.2466
     },
     {
       "phone": "9000000205",
@@ -872,12 +836,8 @@
         "Rolls"
       ],
       "pureVeg": false,
-      "area": "Gandhi Chowk",
-      "address": "Shop 7, Gandhi Chowk",
-      "from": [
-        0.0112,
-        -0.0031
-      ],
+      "area": "Balotra",
+      "address": "Shop 7, College Road",
       "fssai": "10000000000005",
       "priceForTwo": 300,
       "prepMinutes": 15,
@@ -1006,7 +966,9 @@
           ]
         }
       ],
-      "scene": "sw-burger-coffee"
+      "scene": "sw-burger-coffee",
+      "lat": 25.8389,
+      "lng": 72.2443
     },
     {
       "phone": "9000000206",
@@ -1017,12 +979,8 @@
         "Momos"
       ],
       "pureVeg": false,
-      "area": "Station Road",
-      "address": "Shop 8, Station Road",
-      "from": [
-        0.0094,
-        0.0101
-      ],
+      "area": "Housing Board",
+      "address": "Shop 8, Housing Board",
       "fssai": "10000000000006",
       "priceForTwo": 350,
       "prepMinutes": 18,
@@ -1142,7 +1100,9 @@
           ]
         }
       ],
-      "scene": "sw-noodles"
+      "scene": "sw-noodles",
+      "lat": 25.8434,
+      "lng": 72.2353
     },
     {
       "phone": "9000000207",
@@ -1154,17 +1114,20 @@
         "Thali"
       ],
       "pureVeg": true,
-      "area": "Subhash Nagar",
-      "address": "Shop 9, Subhash Nagar",
-      "from": [
-        -0.0207,
-        0.0066
-      ],
+      "area": "Jasol",
+      "address": "Shop 9, Jasol Road",
       "fssai": "10000000000007",
       "priceForTwo": 350,
       "prepMinutes": 25,
       "packingFee": 10,
-      "offer": null,
+      "offer": {
+        "code": "KATHI50",
+        "title": "₹50 off above ₹299",
+        "type": "flat",
+        "value": 50,
+        "maxDiscount": 0,
+        "minOrder": 299
+      },
       "menu": [
         {
           "section": "Thali",
@@ -1238,7 +1201,9 @@
           ]
         }
       ],
-      "scene": "sw-khaman-baati"
+      "scene": "sw-khaman-baati",
+      "lat": 25.8209,
+      "lng": 72.2135
     },
     {
       "phone": "9000000208",
@@ -1249,12 +1214,8 @@
         "Gujarati"
       ],
       "pureVeg": true,
-      "area": "Main Market",
-      "address": "Shop 10, Main Market",
-      "from": [
-        0.0016,
-        0.0019
-      ],
+      "area": "Balotra",
+      "address": "Shop 10, Gandhi Chowk",
       "fssai": "10000000000008",
       "priceForTwo": 200,
       "prepMinutes": 12,
@@ -1322,7 +1283,9 @@
           ]
         }
       ],
-      "scene": "sw-street"
+      "scene": "sw-street",
+      "lat": 25.8357,
+      "lng": 72.2377
     },
     {
       "phone": "9000000209",
@@ -1333,12 +1296,8 @@
         "Street food"
       ],
       "pureVeg": false,
-      "area": "Shastri Nagar",
-      "address": "Shop 11, Shastri Nagar",
-      "from": [
-        0.0052,
-        0.0424
-      ],
+      "area": "Jasol",
+      "address": "Shop 11, Temple Road",
       "fssai": "10000000000009",
       "priceForTwo": 250,
       "prepMinutes": 14,
@@ -1397,7 +1356,9 @@
           ]
         }
       ],
-      "scene": "sw-roll"
+      "scene": "sw-roll",
+      "lat": 25.8186,
+      "lng": 72.2126
     },
     {
       "phone": "9000000210",
@@ -1409,17 +1370,20 @@
         "Cakes"
       ],
       "pureVeg": true,
-      "area": "Gandhi Chowk",
-      "address": "Shop 12, Gandhi Chowk",
-      "from": [
-        0.0088,
-        -0.0065
-      ],
+      "area": "Balotra",
+      "address": "Shop 12, Main Bazaar",
       "fssai": "10000000000010",
       "priceForTwo": 200,
       "prepMinutes": 10,
       "packingFee": 10,
-      "offer": null,
+      "offer": {
+        "code": "MEETHA10",
+        "title": "10% off up to ₹40",
+        "type": "percent",
+        "value": 10,
+        "maxDiscount": 40,
+        "minOrder": 99
+      },
       "menu": [
         {
           "section": "Ice cream",
@@ -1487,7 +1451,9 @@
           ]
         }
       ],
-      "scene": "sw-gulab"
+      "scene": "sw-gulab",
+      "lat": 25.8366,
+      "lng": 72.2417
     },
     {
       "phone": "9000000211",
@@ -1498,12 +1464,8 @@
         "Sandwiches"
       ],
       "pureVeg": false,
-      "area": "Patel Colony",
-      "address": "Shop 13, Patel Colony",
-      "from": [
-        0.0186,
-        -0.0082
-      ],
+      "area": "Housing Board",
+      "address": "Shop 13, Housing Board",
       "fssai": "10000000000011",
       "priceForTwo": 400,
       "prepMinutes": 14,
@@ -1576,7 +1538,814 @@
           ]
         }
       ],
-      "scene": "sw-sandwich-coffee"
+      "scene": "sw-sandwich-coffee",
+      "lat": 25.8461,
+      "lng": 72.2321
+    },
+    {
+      "phone": "9000000212",
+      "name": "Marwar Bhojnalay",
+      "image": "r-marwar-bhojnalay",
+      "cuisines": [
+        "Rajasthani",
+        "Thali"
+      ],
+      "pureVeg": true,
+      "area": "Pachpadra",
+      "address": "Shop 2, Main Bazaar",
+      "fssai": "10000000000012",
+      "priceForTwo": 260,
+      "prepMinutes": 20,
+      "packingFee": 8,
+      "offer": {
+        "code": "MARWAR15",
+        "title": "15% off up to ₹60",
+        "type": "percent",
+        "value": 15,
+        "maxDiscount": 60,
+        "minOrder": 199
+      },
+      "menu": [
+        {
+          "section": "Must try",
+          "dishes": [
+            {
+              "name": "Dal baati churma",
+              "about": "Three baati in ghee, dal and churma",
+              "price": 180,
+              "image": "d-dal-baati-churma",
+              "diet": "veg",
+              "star": true,
+              "options": [],
+              "scene": "s-baati"
+            },
+            {
+              "name": "Marwari thali",
+              "about": "Gatte, ker sangri, dal, bajra roti, chhaas",
+              "price": 210,
+              "image": "d-marwari-thali",
+              "diet": "veg",
+              "star": true,
+              "options": [],
+              "scene": "s-thali"
+            }
+          ]
+        },
+        {
+          "section": "Main course",
+          "dishes": [
+            {
+              "name": "Gatte ki sabzi",
+              "about": "Gram flour dumplings in curd gravy",
+              "price": 140,
+              "image": "d-gatte-ki-sabzi",
+              "diet": "veg",
+              "star": false,
+              "options": [
+                {
+                  "name": "Size",
+                  "min": 1,
+                  "max": 1,
+                  "items": [
+                    {
+                      "name": "Half",
+                      "price": 0
+                    },
+                    {
+                      "name": "Full",
+                      "price": 110
+                    }
+                  ]
+                }
+              ],
+              "scene": ""
+            },
+            {
+              "name": "Ker sangri",
+              "about": "Desert beans, cooked dry",
+              "price": 160,
+              "image": "d-ker-sangri",
+              "diet": "veg",
+              "star": false,
+              "options": [
+                {
+                  "name": "Size",
+                  "min": 1,
+                  "max": 1,
+                  "items": [
+                    {
+                      "name": "Half",
+                      "price": 0
+                    },
+                    {
+                      "name": "Full",
+                      "price": 110
+                    }
+                  ]
+                }
+              ],
+              "scene": ""
+            },
+            {
+              "name": "Paneer butter masala",
+              "about": "Soft paneer in a tomato and cashew gravy",
+              "price": 210,
+              "image": "d-paneer-butter-masala",
+              "diet": "veg",
+              "star": false,
+              "options": [
+                {
+                  "name": "Size",
+                  "min": 1,
+                  "max": 1,
+                  "items": [
+                    {
+                      "name": "Half",
+                      "price": 0
+                    },
+                    {
+                      "name": "Full",
+                      "price": 120
+                    }
+                  ]
+                },
+                {
+                  "name": "Add on",
+                  "min": 0,
+                  "max": 3,
+                  "items": [
+                    {
+                      "name": "Extra cheese",
+                      "price": 40
+                    },
+                    {
+                      "name": "Extra butter",
+                      "price": 15
+                    },
+                    {
+                      "name": "Extra gravy",
+                      "price": 30
+                    }
+                  ]
+                }
+              ],
+              "scene": "s-paneer"
+            }
+          ]
+        },
+        {
+          "section": "Breads and drinks",
+          "dishes": [
+            {
+              "name": "Bajra roti",
+              "about": "With white butter",
+              "price": 25,
+              "image": "d-bajra-roti",
+              "diet": "veg",
+              "star": false,
+              "options": [],
+              "scene": ""
+            },
+            {
+              "name": "Masala chhaas",
+              "about": "Cold, with jeera",
+              "price": 30,
+              "image": "d-masala-chhaas",
+              "diet": "veg",
+              "star": false,
+              "options": [],
+              "scene": ""
+            }
+          ]
+        }
+      ],
+      "scene": "sw-baati",
+      "lat": 25.923,
+      "lng": 72.2523
+    },
+    {
+      "phone": "9000000213",
+      "name": "Shree Dosa House",
+      "image": "r-shree-dosa-house",
+      "cuisines": [
+        "South Indian",
+        "Beverages"
+      ],
+      "pureVeg": true,
+      "area": "Pachpadra",
+      "address": "Shop 4, Bus Stand Road",
+      "fssai": "10000000000013",
+      "priceForTwo": 220,
+      "prepMinutes": 15,
+      "packingFee": 8,
+      "offer": {
+        "code": "SHREE40",
+        "title": "₹40 off above ₹199",
+        "type": "flat",
+        "value": 40,
+        "maxDiscount": 0,
+        "minOrder": 199
+      },
+      "menu": [
+        {
+          "section": "Dosa",
+          "dishes": [
+            {
+              "name": "Masala dosa",
+              "about": "Crisp, with potato masala",
+              "price": 100,
+              "image": "d-masala-dosa",
+              "diet": "veg",
+              "star": true,
+              "options": [
+                {
+                  "name": "Add on",
+                  "min": 0,
+                  "max": 3,
+                  "items": [
+                    {
+                      "name": "Extra cheese",
+                      "price": 40
+                    },
+                    {
+                      "name": "Extra butter",
+                      "price": 15
+                    },
+                    {
+                      "name": "Extra gravy",
+                      "price": 30
+                    }
+                  ]
+                }
+              ],
+              "scene": "s-dosa"
+            },
+            {
+              "name": "Mysore masala dosa",
+              "about": "With red garlic chutney",
+              "price": 120,
+              "image": "d-mysore-masala-dosa",
+              "diet": "veg",
+              "star": false,
+              "options": [
+                {
+                  "name": "Add on",
+                  "min": 0,
+                  "max": 3,
+                  "items": [
+                    {
+                      "name": "Extra cheese",
+                      "price": 40
+                    },
+                    {
+                      "name": "Extra butter",
+                      "price": 15
+                    },
+                    {
+                      "name": "Extra gravy",
+                      "price": 30
+                    }
+                  ]
+                }
+              ],
+              "scene": "s-dosa"
+            },
+            {
+              "name": "Paneer dosa",
+              "about": "Filled with spiced paneer",
+              "price": 130,
+              "image": "d-paneer-dosa",
+              "diet": "veg",
+              "star": false,
+              "options": [],
+              "scene": "s-dosa"
+            }
+          ]
+        },
+        {
+          "section": "Idli and more",
+          "dishes": [
+            {
+              "name": "Idli sambar, 3 pieces",
+              "about": "Soft idli, two chutneys",
+              "price": 70,
+              "image": "d-idli-sambar-3-pieces",
+              "diet": "veg",
+              "star": true,
+              "options": [],
+              "scene": ""
+            },
+            {
+              "name": "Medu vada, 2 pieces",
+              "about": "Crisp, with sambar",
+              "price": 70,
+              "image": "d-medu-vada-2-pieces",
+              "diet": "veg",
+              "star": false,
+              "options": [],
+              "scene": ""
+            }
+          ]
+        },
+        {
+          "section": "Drinks",
+          "dishes": [
+            {
+              "name": "Filter coffee",
+              "about": "Strong, in a steel tumbler",
+              "price": 40,
+              "image": "d-filter-coffee",
+              "diet": "veg",
+              "star": false,
+              "options": [],
+              "scene": ""
+            },
+            {
+              "name": "Cold coffee",
+              "about": "With ice cream",
+              "price": 90,
+              "image": "d-cold-coffee",
+              "diet": "veg",
+              "star": false,
+              "options": [],
+              "scene": "s-cold-coffee"
+            }
+          ]
+        }
+      ],
+      "scene": "sw-dosa",
+      "lat": 25.9205,
+      "lng": 72.2544
+    },
+    {
+      "phone": "9000000214",
+      "name": "Highway Burger Cafe",
+      "image": "r-highway-burger-cafe",
+      "cuisines": [
+        "Burgers",
+        "Sandwiches",
+        "Beverages"
+      ],
+      "pureVeg": false,
+      "area": "Pachpadra",
+      "address": "Shop 1, Jodhpur Road",
+      "fssai": "10000000000014",
+      "priceForTwo": 300,
+      "prepMinutes": 16,
+      "packingFee": 8,
+      "offer": {
+        "code": "HIGHWAY50",
+        "title": "₹50 off above ₹249",
+        "type": "flat",
+        "value": 50,
+        "maxDiscount": 0,
+        "minOrder": 249
+      },
+      "menu": [
+        {
+          "section": "Burgers",
+          "dishes": [
+            {
+              "name": "Crispy chicken burger",
+              "about": "Fried thigh, pickles",
+              "price": 149,
+              "image": "d-crispy-chicken-burger",
+              "diet": "nonveg",
+              "star": true,
+              "options": [
+                {
+                  "name": "Make it better",
+                  "min": 0,
+                  "max": 3,
+                  "items": [
+                    {
+                      "name": "Cheese slice",
+                      "price": 20
+                    },
+                    {
+                      "name": "Extra patty",
+                      "price": 70
+                    },
+                    {
+                      "name": "Fries on the side",
+                      "price": 60
+                    }
+                  ]
+                }
+              ],
+              "scene": "s-burger"
+            },
+            {
+              "name": "Aloo tikki burger",
+              "about": "Crisp tikki, mint mayo",
+              "price": 69,
+              "image": "d-aloo-tikki-burger",
+              "diet": "veg",
+              "star": true,
+              "options": [
+                {
+                  "name": "Make it better",
+                  "min": 0,
+                  "max": 3,
+                  "items": [
+                    {
+                      "name": "Cheese slice",
+                      "price": 20
+                    },
+                    {
+                      "name": "Extra patty",
+                      "price": 45
+                    },
+                    {
+                      "name": "Fries on the side",
+                      "price": 60
+                    }
+                  ]
+                }
+              ],
+              "scene": ""
+            }
+          ]
+        },
+        {
+          "section": "Sandwiches",
+          "dishes": [
+            {
+              "name": "Grilled veg sandwich",
+              "about": "Brown bread, three layers",
+              "price": 110,
+              "image": "d-grilled-veg-sandwich",
+              "diet": "veg",
+              "star": false,
+              "options": [
+                {
+                  "name": "Add on",
+                  "min": 0,
+                  "max": 3,
+                  "items": [
+                    {
+                      "name": "Extra cheese",
+                      "price": 40
+                    },
+                    {
+                      "name": "Extra butter",
+                      "price": 15
+                    },
+                    {
+                      "name": "Extra gravy",
+                      "price": 30
+                    }
+                  ]
+                }
+              ],
+              "scene": "s-sandwich"
+            },
+            {
+              "name": "Salted fries",
+              "about": "Thin and crisp",
+              "price": 80,
+              "image": "d-salted-fries",
+              "diet": "veg",
+              "star": false,
+              "options": [
+                {
+                  "name": "Size",
+                  "min": 1,
+                  "max": 1,
+                  "items": [
+                    {
+                      "name": "Regular",
+                      "price": 0
+                    },
+                    {
+                      "name": "Large",
+                      "price": 40
+                    }
+                  ]
+                }
+              ],
+              "scene": ""
+            }
+          ]
+        },
+        {
+          "section": "Shakes",
+          "dishes": [
+            {
+              "name": "Cold coffee",
+              "about": "With ice cream",
+              "price": 99,
+              "image": "d-cold-coffee",
+              "diet": "veg",
+              "star": false,
+              "options": [],
+              "scene": "s-cold-coffee"
+            }
+          ]
+        }
+      ],
+      "scene": "sw-burger-coffee",
+      "lat": 25.9245,
+      "lng": 72.2551
+    },
+    {
+      "phone": "9000000215",
+      "name": "Pachpadra Rolls and Biryani",
+      "image": "r-pachpadra-rolls-and-biryani",
+      "cuisines": [
+        "Rolls",
+        "Biryani",
+        "North Indian"
+      ],
+      "pureVeg": false,
+      "area": "Pachpadra",
+      "address": "Shop 7, Refinery Road",
+      "fssai": "10000000000015",
+      "priceForTwo": 320,
+      "prepMinutes": 22,
+      "packingFee": 8,
+      "offer": {
+        "code": "ROLL20",
+        "title": "20% off up to ₹70",
+        "type": "percent",
+        "value": 20,
+        "maxDiscount": 70,
+        "minOrder": 199
+      },
+      "menu": [
+        {
+          "section": "Biryani",
+          "dishes": [
+            {
+              "name": "Chicken dum biryani",
+              "about": "Sealed handi, long rice, raita with it",
+              "price": 260,
+              "image": "d-chicken-dum-biryani",
+              "diet": "nonveg",
+              "star": true,
+              "options": [
+                {
+                  "name": "Size",
+                  "min": 1,
+                  "max": 1,
+                  "items": [
+                    {
+                      "name": "Serves 1",
+                      "price": 0
+                    },
+                    {
+                      "name": "Serves 2",
+                      "price": 220
+                    },
+                    {
+                      "name": "Family, serves 4",
+                      "price": 640
+                    }
+                  ]
+                },
+                {
+                  "name": "How spicy",
+                  "min": 1,
+                  "max": 1,
+                  "items": [
+                    {
+                      "name": "Mild",
+                      "price": 0
+                    },
+                    {
+                      "name": "Medium",
+                      "price": 0
+                    },
+                    {
+                      "name": "Spicy",
+                      "price": 0
+                    }
+                  ]
+                }
+              ],
+              "scene": "s-biryani"
+            },
+            {
+              "name": "Veg dum biryani",
+              "about": "Seasonal vegetables and fried onion",
+              "price": 200,
+              "image": "d-veg-dum-biryani",
+              "diet": "veg",
+              "star": false,
+              "options": [
+                {
+                  "name": "Size",
+                  "min": 1,
+                  "max": 1,
+                  "items": [
+                    {
+                      "name": "Serves 1",
+                      "price": 0
+                    },
+                    {
+                      "name": "Serves 2",
+                      "price": 180
+                    }
+                  ]
+                }
+              ],
+              "scene": ""
+            }
+          ]
+        },
+        {
+          "section": "Rolls",
+          "dishes": [
+            {
+              "name": "Paneer tikka roll",
+              "about": "Smoky paneer, onion, mint",
+              "price": 120,
+              "image": "d-paneer-tikka-roll",
+              "diet": "veg",
+              "star": true,
+              "options": [
+                {
+                  "name": "Add on",
+                  "min": 0,
+                  "max": 2,
+                  "items": [
+                    {
+                      "name": "Cheese",
+                      "price": 30
+                    },
+                    {
+                      "name": "Double filling",
+                      "price": 60
+                    }
+                  ]
+                }
+              ],
+              "scene": "s-roll"
+            },
+            {
+              "name": "Double egg roll",
+              "about": "Two eggs, flaky paratha",
+              "price": 90,
+              "image": "d-double-egg-roll",
+              "diet": "egg",
+              "star": false,
+              "options": [],
+              "scene": ""
+            }
+          ]
+        },
+        {
+          "section": "Curries",
+          "dishes": [
+            {
+              "name": "Kadai paneer",
+              "about": "Paneer with capsicum and pounded spices",
+              "price": 220,
+              "image": "d-kadai-paneer",
+              "diet": "veg",
+              "star": false,
+              "options": [
+                {
+                  "name": "Size",
+                  "min": 1,
+                  "max": 1,
+                  "items": [
+                    {
+                      "name": "Half",
+                      "price": 0
+                    },
+                    {
+                      "name": "Full",
+                      "price": 120
+                    }
+                  ]
+                },
+                {
+                  "name": "How spicy",
+                  "min": 1,
+                  "max": 1,
+                  "items": [
+                    {
+                      "name": "Mild",
+                      "price": 0
+                    },
+                    {
+                      "name": "Medium",
+                      "price": 0
+                    },
+                    {
+                      "name": "Spicy",
+                      "price": 0
+                    }
+                  ]
+                }
+              ],
+              "scene": "s-paneer"
+            }
+          ]
+        }
+      ],
+      "scene": "sw-biryani",
+      "lat": 25.9198,
+      "lng": 72.2515
+    },
+    {
+      "phone": "9000000216",
+      "name": "Mishri Mithai",
+      "image": "r-mishri-mithai",
+      "cuisines": [
+        "Sweets",
+        "Gujarati"
+      ],
+      "pureVeg": true,
+      "area": "Pachpadra",
+      "address": "Shop 9, Main Bazaar",
+      "fssai": "10000000000016",
+      "priceForTwo": 180,
+      "prepMinutes": 10,
+      "packingFee": 8,
+      "offer": null,
+      "menu": [
+        {
+          "section": "Sweets",
+          "dishes": [
+            {
+              "name": "Gulab jamun, 4 pieces",
+              "about": "Warm, in sugar syrup",
+              "price": 90,
+              "image": "d-gulab-jamun-4-pieces",
+              "diet": "veg",
+              "star": true,
+              "options": [],
+              "scene": "s-gulab"
+            },
+            {
+              "name": "Gulab jamun, 2 pieces",
+              "about": "Warm, in sugar syrup",
+              "price": 50,
+              "image": "d-gulab-jamun-2-pieces",
+              "diet": "veg",
+              "star": false,
+              "options": [],
+              "scene": "s-gulab"
+            },
+            {
+              "name": "Rabri",
+              "about": "Slow cooked milk, saffron",
+              "price": 80,
+              "image": "d-rabri",
+              "diet": "veg",
+              "star": false,
+              "options": [],
+              "scene": ""
+            }
+          ]
+        },
+        {
+          "section": "Farsan",
+          "dishes": [
+            {
+              "name": "Nylon khaman",
+              "about": "Soft, with green chilli",
+              "price": 60,
+              "image": "d-nylon-khaman",
+              "diet": "veg",
+              "star": true,
+              "options": [
+                {
+                  "name": "Size",
+                  "min": 1,
+                  "max": 1,
+                  "items": [
+                    {
+                      "name": "250 g",
+                      "price": 0
+                    },
+                    {
+                      "name": "500 g",
+                      "price": 65
+                    }
+                  ]
+                }
+              ],
+              "scene": "s-khaman"
+            },
+            {
+              "name": "Dal pakwan",
+              "about": "Crisp bread with chana dal",
+              "price": 70,
+              "image": "d-dal-pakwan",
+              "diet": "veg",
+              "star": false,
+              "options": [],
+              "scene": ""
+            }
+          ]
+        }
+      ],
+      "scene": "sw-khaman",
+      "lat": 25.9223,
+      "lng": 72.2546
     }
   ],
   "coupons": [
@@ -1607,20 +2376,16 @@
       "name": "Ravi Solanki",
       "plate": "XX01AB1234",
       "licence": "DEMO0000",
-      "from": [
-        0.001,
-        0.003
-      ]
+      "lat": 25.8358,
+      "lng": 72.2441
     },
     {
       "phone": "9000000102",
       "name": "Imran Pathan",
       "plate": "XX01CD5678",
       "licence": "DEMO0000",
-      "from": [
-        -0.015,
-        -0.001
-      ]
+      "lat": 25.9209,
+      "lng": 72.2522
     }
   ]
 }

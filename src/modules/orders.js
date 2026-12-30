@@ -48,7 +48,11 @@ export function makeOrders({ db, settings, live, growth }) {
     for (const r of await db.all(`SELECT id FROM riders d WHERE online AND status = 'live' AND lat BETWEEN $1 - ${NEAR} AND $1 + ${NEAR} AND lng BETWEEN $2 - ${NEAR} AND $2 + ${NEAR} LIMIT 300`, lat, lng)) live.to('rider', r.id, 'offers', {});
   }
   const mark = (t, id, status, actor) => t.run('INSERT INTO order_events (order_id, status, actor) VALUES ($1,$2,$3)', id, status, actor);
-  async function notify(t, kind, person, title, text, orderId = null, actor = 'auto') { await t.run('INSERT INTO notices (kind, person_id, title, text, order_id, actor) VALUES ($1,$2,$3,$4,$5,$6)', kind, person, title, text, orderId, actor); if (person) live.to(kind, person, 'notice', { title, text, orderId }); }
+  /** more: topic, and where a tap leads. An order always leads to its own page. */
+  async function notify(t, kind, person, title, text, orderId = null, actor = 'auto', more = {}) {
+    const topic = more.topic ?? (/wallet/.test(title) ? 'wallet' : orderId ? 'order' : 'news'), go = more.go ?? 'none', value = more.value ?? '', image = more.image ?? '';
+    await t.run('INSERT INTO notices (kind, person_id, title, text, order_id, actor, topic, go, value, image) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)', kind, person, title, text, orderId, actor, topic, go, value, image); if (person) live.to(kind, person, 'notice', { title, text, orderId, topic, go, value, image });
+  }
 
   async function place(userId, body) {
     const key = check.text(body.key, 'Order key', { min: 8, max: 80 }), s = await settings();

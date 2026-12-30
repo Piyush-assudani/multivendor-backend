@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import Fastify from 'fastify';
+import { sessionOf } from './http/cookie.js';
 import helmet from '@fastify/helmet';
 import compress from '@fastify/compress';
 import multipart from '@fastify/multipart';
@@ -22,7 +23,7 @@ const down = (e) => ['MaxRetriesPerRequestError'].includes(e.name) || ['ECONNREF
 
 /** Puts the server together: safety headers, limits, errors, routes, pictures and the web versions of the apps. */
 export async function createApp(s) {
-  const { config, db, redis, sessions, settings, orders, restaurants, errors } = s;
+  const { config, db, redis, sessions, settings, orders, restaurants, news, errors } = s;
   const MAPS = config.mapTiles, guard = makeGuard(db), uploads = path.join(config.dataDir, 'uploads');
   fs.mkdirSync(uploads, { recursive: true });
   const app = Fastify({
@@ -33,8 +34,8 @@ export async function createApp(s) {
   });
 
   await app.register(helmet, {
-    contentSecurityPolicy: { useDefaults: false, directives: { defaultSrc: ["'self'"], scriptSrc: ["'self'", "'wasm-unsafe-eval'"], styleSrc: ["'self'", "'unsafe-inline'"], imgSrc: ["'self'", 'data:', 'blob:', MAPS], connectSrc: ["'self'", 'https://fonts.gstatic.com', 'blob:', MAPS], fontSrc: ["'self'", 'data:', 'https://fonts.gstatic.com'], workerSrc: ["'self'", 'blob:'], mediaSrc: ["'self'", 'blob:'], frameAncestors: ["'none'"], baseUri: ["'self'"], objectSrc: ["'none'"], formAction: ["'self'"] } },
-    crossOriginEmbedderPolicy: false, strictTransportSecurity: config.production, referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
+    contentSecurityPolicy: { useDefaults: false, directives: { defaultSrc: ["'self'"], scriptSrc: ["'self'", "'wasm-unsafe-eval'"], styleSrc: ["'self'", "'unsafe-inline'"], imgSrc: ["'self'", 'data:', 'blob:', 'https://res.cloudinary.com', MAPS], connectSrc: ["'self'", 'https://fonts.gstatic.com', 'blob:', MAPS], fontSrc: ["'self'", 'data:', 'https://fonts.gstatic.com'], workerSrc: ["'self'", 'blob:'], mediaSrc: ["'self'", 'blob:'], frameAncestors: ["'none'"], baseUri: ["'self'"], objectSrc: ["'none'"], formAction: ["'self'"] } },
+    crossOriginEmbedderPolicy: false, crossOriginOpenerPolicy: { policy: 'same-origin' }, strictTransportSecurity: config.production, referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
   });
   // No CORS: the web apps come from this same address and phone apps do not need it, so other websites cannot read anything here.
   await app.register(compress, { threshold: 1500, encodings: ['br', 'gzip'] });
@@ -60,7 +61,7 @@ export async function createApp(s) {
     if (config.adminIps.length && req.url.startsWith('/api/admin') && !config.adminIps.includes(req.ip)) missing('Not found'); // the office only from known places
     if (!req.session && config.production && !config.trustProxy && req.headers['x-forwarded-for'] && !warned) { warned = true; errors.add('server', 'TRUST_PROXY is not set, but a proxy is in front. All visitors look like one address, so the limits hit everybody together. See .env.example.'); }
     guard.check();
-    req.session = await sessions.read(/^Bearer (\S+)$/.exec(req.headers.authorization ?? '')?.[1]);
+    req.session = await sessionOf(sessions, req);
     const x = req.session; // many phones share one address, so people who are logged in are counted one by one
     await redis.limit(x ? `api:${x.kind}:${x.id}` : `api:${req.ip}`, x ? config.apiLimit : config.guestLimit, 60_000, 'Too many requests. Wait a minute.');
     const [, name, version] = /^(customer|partner)\/(\d{1,4}\.\d{1,4}\.\d{1,4})$/.exec(req.headers['x-app'] ?? '') ?? [];
@@ -86,7 +87,7 @@ export async function createApp(s) {
   app.setNotFoundHandler((req, reply) => reply.code(404).send({ error: 'Not found' }));
 
   const rt = attachRealtime(app.server, redis, sessions);
-  const sweeper = config.sweep === false ? null : setInterval(() => Promise.all([orders.sweep(), restaurants.bringBack()]).catch((e) => { console.error('Sweep:', e.message); if (!down(e)) errors.add('sweep', e.message, e.stack, config.version); }), 15_000);
+  const sweeper = config.sweep === false ? null : setInterval(() => Promise.all([orders.sweep(), restaurants.bringBack(), news.sweep()]).catch((e) => { console.error('Sweep:', e.message); if (!down(e)) errors.add('sweep', e.message, e.stack, config.version); }), 15_000);
   app.addHook('preClose', async () => { clearInterval(sweeper); await rt.close(); });
   return { app };
 }

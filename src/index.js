@@ -13,9 +13,13 @@ async function lead() {
   await createDatabase(config.databaseUrl);
   const s = makeServices(config);
   await migrate(s.db); await seedIfEmpty(s);
-  // for hosts without a command line: DEMO_DATA=add (with DEMO_AT) or DEMO_DATA=remove; without it only new pictures are put in, and only when there is demo data
-  if (['add', 'remove'].includes(process.env.DEMO_DATA)) await makeDemo(s)[process.env.DEMO_DATA](process.env.DEMO_AT).then(console.log, (e) => console.error('Demo data:', e.message));
-  else await makeDemo(s).pictures().catch((e) => console.error('Demo pictures:', e.message));
+  if (s.mongo.enabled) console.log((await s.mongo.ping()) ? `MongoDB connected (${config.mongoDb})` : 'MongoDB configured but unreachable (check Atlas Network Access IP whitelist).');
+  if (s.cloudinary.enabled) console.log(`Cloudinary uploads enabled (${s.cloudinary.config.cloudName})`);
+  // for hosts without a command line: DEMO_DATA=add or DEMO_DATA=remove; without it demo data that is there already is brought up to date
+  if (['add', 'remove'].includes(process.env.DEMO_DATA)) await makeDemo(s)[process.env.DEMO_DATA]().then(console.log, (e) => console.error('Demo data:', e.message));
+  else await makeDemo(s).refresh().catch((e) => console.error('Demo data:', e.message));
+  // while codes were shown on the screen anybody could log in as anybody, so none of those logins counts once real codes are sent
+  if (config.otpMode === 'whatsapp' && await s.sessions.onlyReal(s.db)) console.log('Real login codes are on. Everybody has to log in once more.');
   await s.close();
   let stopping = false, crashes = 0;
   const start = () => { cluster.fork(); };

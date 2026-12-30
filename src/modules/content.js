@@ -1,14 +1,17 @@
 import { bad } from '../lib/errors.js';
 import { extras } from './art.js';
+import { WEIGHTS } from './find.js';
 
 /** Everything the apps say and show that is not data: the office changes it in the panel and all phones have it at once, without a new version in the stores. */
-export const HOME = ['banners', 'offers', 'coupons', 'again', 'cuisines', 'explore', 'recent', 'popular'];
+export const HOME = ['quick', 'banners', 'offers', 'coupons', 'cuisines', 'again', 'moment', 'budget', 'forYou', 'explore', 'popular', 'recent'];
 export const FILTERS = ['offers', 'rating', 'fast', 'cheap', 'veg', 'favorites'];
 const GO = ['none', 'restaurant', 'cuisine', 'filter', 'search', 'invite', 'help'];
 const defaults = {
   notice: { customer: '', partner: '', rider: '' },
   hints: ['biryani', 'masala dosa', 'pizza', 'pav bhaji', 'momos'],
-  home: [{ type: 'banners', on: true, title: '' }, { type: 'offers', on: true, title: '' }, { type: 'coupons', on: true, title: '' }, { type: 'again', on: true, title: 'Order again' }, { type: 'cuisines', on: true, title: 'What do you feel like eating?' }, { type: 'explore', on: true, title: 'Explore' }, { type: 'popular', on: true, title: 'Popular around you' }, { type: 'recent', on: true, title: 'You looked at' }],
+  home: [['quick', ''], ['banners', ''], ['offers', ''], ['cuisines', 'What do you feel like eating?'], ['coupons', ''], ['again', 'Order again'], ['moment', ''], ['budget', 'Small price, full plate'], ['forYou', 'Picked for you'], ['explore', 'Explore'], ['popular', 'Popular around you'], ['recent', 'You looked at']].map(([type, title]) => ({ type, on: type !== 'explore', title })),
+  // searches that are ready to tap; words for the same food; how much each reason counts in the list; which reminders write themselves
+  quickSearches: ['Biryani under ₹300', 'Veg in 30 min', 'Sweets under ₹150', 'Best pizza', 'Snacks under ₹100'], synonyms: ['chai = tea', 'golgappa = pani puri'], ranking: WEIGHTS, auto: { rate: true, first: true, comeback: true, cart: true, meals: false },
   banners: [],
   explore: [{ label: 'Offers', art: 'offer', filter: 'offers' }, { label: 'Top rated', art: 'star', filter: 'rating' }, { label: 'Under 30 min', art: 'fast', filter: 'fast' }, { label: 'Pocket friendly', art: 'cheap', filter: 'cheap' }],
   tips: [10, 20, 30, 50], ways: ['Leave at the door', 'Do not ring', 'Call when you are here', 'No cutlery'],
@@ -38,22 +41,26 @@ const O = (list) => (v, at) => (list.includes(v) ? v : bad(`${at}: choose one of
 const L = (one, max, min = 0) => (v, at) => { if (!Array.isArray(v) || v.length > max) bad(`${at}: at most ${max}`); if (v.length < min) bad(`${at}: at least ${min}`); return v.map((x, i) => one(x, `${at} ${i + 1}`)); };
 const M = (shape) => (v, at) => { if (!v || typeof v !== 'object' || Array.isArray(v)) bad(`${at} is not right`); return Object.fromEntries(Object.entries(shape).map(([k, f]) => [k, f(v[k], `${at}, ${k}`)])); };
 const say = M({ en: T(80, 1), hi: T(80) }), ask = M({ q: T(120, 1), a: T(600, 1) }), opt = (max) => (v, at) => T(max)(v ?? '', at);
-const picture = (v, at) => { const s = T(120)(v ?? '', at); return s === '' || /^\/(uploads|photos)\/[\w-]+\.webp$/.test(s) ? s : bad(`${at}: upload the picture again`); };
+const picture = (v, at) => { const s = T(300)(v ?? '', at); return s === '' || /^\/(uploads|photos)\/[\w-]+\.webp$/.test(s) || /^https:\/\/res\.cloudinary\.com\/[\w-]+\/image\/upload\/[\w/.-]+\.webp$/.test(s) ? s : bad(`${at}: upload the picture again`); };
 const shape = {
   notice: M({ customer: T(160), partner: T(160), rider: T(160) }), hints: L(T(24, 1), 12, 1), home: L(M({ type: O(HOME), on: B, title: T(50) }), HOME.length),
   banners: L(M({ on: B, title: T(50, 1), text: T(90), button: T(20), image: picture, to: O(GO), value: opt(60) }), 10), explore: L(M({ label: T(18, 1), art: opt(20), filter: O(FILTERS) }), 8),
+  quickSearches: L(T(30, 2), 10), synonyms: L((v, at) => { const s = T(80, 3)(v, at); return /^[^=]+=[^=]+$/.test(s) ? s : bad(`${at}: write it like chai = tea`); }, 60), ranking: M(Object.fromEntries(Object.keys(WEIGHTS).map((k) => [k, N(0, 10)]))), auto: M({ rate: B, first: B, comeback: B, cart: B, meals: B }),
   tips: L(N(5, 500), 6), ways: L(T(40, 1), 8), reviewGood: L(T(30, 1), 8), reviewBad: L(T(30, 1), 8), quickCustomer: L(T(80, 1), 8), quickRider: L(say, 8), rejectReasons: L(T(60, 1), 8, 1), problemsBefore: L(say, 10, 1), problemsGoing: L(say, 10, 1),
   faqCustomer: L(ask, 30), faqPartner: L(ask, 30), faqRider: L(M({ q: T(120, 1), a: T(600, 1), qHi: opt(120), aHi: opt(600) }), 30), pages: M({ privacy: T(20000), terms: T(20000), refunds: T(20000) }),
   invite: M({ on: B, friend: N(0, 500), you: N(0, 500), min: N(0, 5000) }), goals: L(M({ orders: N(1, 60), bonus: N(1, 2000) }), 6), features: M({ chat: B, suggest: B, later: B, tips: B, slips: B }),
 };
 
 const FOR = {
-  customer: ['hints', 'home', 'explore', 'tips', 'ways', 'reviewGood', 'reviewBad', 'quickCustomer', 'faqCustomer', 'features'],
+  customer: ['hints', 'quickSearches', 'auto', 'home', 'explore', 'tips', 'ways', 'reviewGood', 'reviewBad', 'quickCustomer', 'faqCustomer', 'features'],
   partner: ['rejectReasons', 'faqPartner', 'quickRider', 'problemsBefore', 'problemsGoing', 'faqRider', 'goals', 'features'],
 };
 
+/** Parts that came with a newer version take their usual place in what the office saved before. */
+const grown = (saved) => { if (!saved) return defaults.home; const out = [...saved]; for (const [i, h] of defaults.home.entries()) if (!out.some((x) => x.type === h.type)) { const before = defaults.home.slice(0, i).reverse().find((p) => out.some((x) => x.type === p.type)); out.splice(before ? out.findIndex((x) => x.type === before.type) + 1 : 0, 0, h); } return out; };
+
 export function makeContent({ db, redis, settings, live }) {
-  const all = () => redis.cached('content', 30, async () => { const v = (await db.get("SELECT value FROM settings WHERE key = 'content'"))?.value ?? {}; return { ...defaults, ...v, features: { ...defaults.features, ...v.features } }; });
+  const all = () => redis.cached('content', 30, async () => { const v = (await db.get("SELECT value FROM settings WHERE key = 'content'"))?.value ?? {}; return { ...defaults, ...v, features: { ...defaults.features, ...v.features }, ranking: { ...defaults.ranking, ...v.ranking }, auto: { ...defaults.auto, ...v.auto }, home: grown(v.home) }; });
   async function forApp(app) {
     const c = await all(), s = await settings(), fill = (l) => l.map((x) => Object.fromEntries(Object.entries(x).map(([k, v]) => [k, v.replaceAll('{max}', s.maxKm).replaceAll('{accept}', s.acceptMinutes).replaceAll('{pay}', s.payments.includes('upi_on_delivery') ? 'When the food arrives: cash, or UPI to the QR code the rider shows you.' : 'Cash, when the food arrives.')])));
     const out = Object.fromEntries(FOR[app].map((k) => [k, k.startsWith('faq') ? fill(c[k]) : c[k]]));
@@ -71,4 +78,4 @@ export function makeContent({ db, redis, settings, live }) {
   }
   return { all, forApp, save, defaults };
 }
-const TITLES = { notice: 'Notice', hints: 'Search words', home: 'Home page', banners: 'Banner', explore: 'Explore', tips: 'Tip', ways: 'Delivery wish', reviewGood: 'Praise', reviewBad: 'Criticism', quickCustomer: 'Quick message', quickRider: 'Quick message of riders', rejectReasons: 'Reason', problemsBefore: 'Problem', problemsGoing: 'Problem on the way', faqCustomer: 'Question', faqPartner: 'Question of restaurants', faqRider: 'Question of riders', pages: 'Page', invite: 'Invite', goals: 'Goal', features: 'Features' };
+const TITLES = { quickSearches: 'Ready search', synonyms: 'Words for the same food', ranking: 'Ranking', auto: 'Reminders', notice: 'Notice', hints: 'Search words', home: 'Home page', banners: 'Banner', explore: 'Explore', tips: 'Tip', ways: 'Delivery wish', reviewGood: 'Praise', reviewBad: 'Criticism', quickCustomer: 'Quick message', quickRider: 'Quick message of riders', rejectReasons: 'Reason', problemsBefore: 'Problem', problemsGoing: 'Problem on the way', faqCustomer: 'Question', faqPartner: 'Question of restaurants', faqRider: 'Question of riders', pages: 'Page', invite: 'Invite', goals: 'Goal', features: 'Features' };

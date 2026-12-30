@@ -124,7 +124,7 @@ test('days off, more time, dishes that come back, and a kitchen that does not an
 
 test('slips of the finger, any word order, and coupons that no longer count', async () => {
   const names = async (q) => (await get(`/search?lat=23.03&lng=72.517&q=${encodeURIComponent(q)}`, null)).dishes.map((d) => d.name);
-  ok((await names('briyani')).some((n) => /biryani/i.test(n))); assert.deepEqual(await names('biryani chicken'), ['Chicken dum biryani']); assert.deepEqual(await names('xqzwv'), []); ok((await names('pizza')).every((n) => /pizza/i.test(n))); assert.deepEqual(await names('water'), []); eq((await get('/restaurants?lat=23.03&lng=72.517&q=pizza', null)).restaurants[0].name, 'Slice & Fire Pizza');
+  ok((await names('briyani')).some((n) => /biryani/i.test(n))); assert.deepEqual(await names('biryani chicken'), ['Chicken dum biryani']); assert.deepEqual(await names('xqzwv'), []); ok(/pizza/i.test((await names('pizza'))[0]), 'what is called so comes first'); assert.deepEqual(await names('water'), []); eq((await get('/restaurants?lat=23.03&lng=72.517&q=pizza', null)).restaurants[0].name, 'Slice & Fire Pizza');
   ok(!(await get('/home?lat=23.03&lng=72.517', neha.token)).coupons.some((c) => c.firstOrder)); ok((await get('/home?lat=23.03&lng=72.517', null)).coupons.some((c) => c.firstOrder));
 });
 

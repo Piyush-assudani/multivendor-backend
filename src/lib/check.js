@@ -23,7 +23,7 @@ export const check = {
   },
   one: (v, allowed, message) => (allowed.includes(v) ? v : bad(message)),
   color: (v) => (/^#[0-9A-F]{6}$/i.test(v ?? '') ? v : bad('Pick a valid colour')),
-  image: (v) => (v === '' || v == null ? '' : typeof v === 'string' && /^\/(uploads|photos)\/[\w-]+\.webp$/.test(v) ? v : bad('Upload the picture again')),
+  image: (v) => (v === '' || v == null ? '' : typeof v === 'string' && v.length <= 300 && (/^\/(uploads|photos)\/[\w-]+\.webp$/.test(v) || /^https:\/\/res\.cloudinary\.com\/[\w-]+\/image\/upload\/[\w/.-]+\.webp$/.test(v)) ? v : bad('Upload the picture again')),
   paper: (v) => (v === '' || v == null ? '' : typeof v === 'string' && /^\/papers\/[\w-]+\.webp$/.test(v) ? v : bad('Upload the photo of the paper again')),
   email: (v) => { const s = check.text(v, 'an email', { min: 1, max: 120 }).toLowerCase(); return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s) ? s : bad('Enter a valid email'); },
   password: (v) => { if (typeof v !== 'string' || v.length < 10) bad('Use at least 10 characters for the password'); if (v.length > 200) bad('That password is too long'); return v; },

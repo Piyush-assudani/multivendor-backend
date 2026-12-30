@@ -1,3 +1,4 @@
+import { sessionOfSocket } from '../http/cookie.js';
 import { Server } from 'socket.io';
 import { createAdapter } from '@socket.io/redis-adapter';
 import { Emitter } from '@socket.io/redis-emitter';
@@ -11,7 +12,7 @@ export function attachRealtime(httpServer, redis, sessions) {
   });
   io.use(async (socket, next) => {
     try {
-      const token = socket.handshake.auth?.token, s = typeof token === 'string' ? await sessions.read(token) : null;
+      const s = await sessionOfSocket(sessions, socket);
       if (!s) return next(new Error('login'));
       socket.data.session = s;
       next();

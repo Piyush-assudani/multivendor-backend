@@ -41,7 +41,7 @@ test('search, filters and the menu', async () => {
   const names = async (q) => (await f.call('GET', `/restaurants?${AT}&${q}`)).restaurants.map((r) => r.name);
   assert.ok((await names('cuisine=Pizza')).includes('Slice & Fire Pizza')); assert.ok(!(await names('veg=1')).includes('Burger Adda')); assert.deepEqual(await names('q=biryani'), ['Dum Handi Biryani']);
   assert.ok(!(await names('offers=1')).includes('Dosa Darbar')); assert.ok(!(await names('rating=1')).includes('Green Bowl Kitchen'));
-  const s = await f.call('GET', `/search?${AT}&q=paneer&veg=1`); assert.ok(s.dishes.length > 3 && s.dishes.every((d) => d.diet === 'veg')); eq((await f.call('GET', `/search?${AT}&q=${encodeURIComponent("%'; --")}`)).code, 200);
+  const s = await f.call('GET', `/search?${AT}&q=paneer&veg=2`); assert.ok(s.dishes.length > 3 && s.dishes.every((d) => d.diet === 'veg')); eq((await f.call('GET', `/search?${AT}&q=${encodeURIComponent("%'; --")}`)).code, 200);
   const d = await f.call('GET', `/restaurants/1?${AT}`); eq(d.sections[0].name, 'Must try'); eq(d.coupons[0].code, 'RASOI20'); eq((await f.call('GET', '/home')).code, 400); eq((await f.call('GET', '/home?lat=abc&lng=2')).code, 400);
 });
 

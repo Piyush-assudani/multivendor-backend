@@ -2,6 +2,8 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { Readable } from 'node:stream';
 import { ApiError, missing } from '../lib/errors.js';
+import { dropCookie, intoCookie } from '../http/cookie.js';
+import { deviceOf } from '../lib/device.js';
 import { check } from '../lib/check.js';
 import { publicSettings } from '../modules/settings.js';
 import { legalText } from '../modules/legal.js';
@@ -30,8 +32,8 @@ export default function ({ content, chat, papers, guard, errors, app, on, config
   // the same messages for everybody, each behind the login of its own app
   for (const [kind, at] of [['customer', '/api/chat'], ['partner', '/api/partner/chat'], ['rider', '/api/rider/chat']]) { app.get(`${at}/:room`, (req) => talk(req, kind, 'read')); app.post(`${at}/:room`, (req) => talk(req, kind, 'write')); }
   on('POST', '/api/auth/otp', 'open', ({ body, ip }) => auth.sendCode(body, ip));
-  on('POST', '/api/auth/verify', 'open', ({ body, ip }) => auth.verifyCode(body, ip));
-  app.post('/api/auth/logout', async (req) => { if (req.session) { await sessions.end(req.session.hash); live.cut(`session:${req.session.hash}`); } return { ok: true }; });
+  on('POST', '/api/auth/verify', 'open', async ({ req, reply, body, ip }) => intoCookie(req, reply, body.kind ?? 'customer', auth.DAYS, await auth.verifyCode(body, ip, deviceOf(req))));
+  app.post('/api/auth/logout', async (req, reply) => { if (req.session) { await sessions.end(req.session.hash); live.cut(`session:${req.session.hash}`); dropCookie(req, reply, req.session.kind); } return { ok: true }; });
 
   app.get('/api/open/:ticket', async (req, reply) => {
     const raw = await redis.client.getdel(redis.k(`ticket:${req.params.ticket}`));

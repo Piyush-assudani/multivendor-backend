@@ -1,6 +1,6 @@
 {
   "name": "jhatpat-food-server",
-  "version": "4.3.0",
+  "version": "4.5.1",
   "private": true,
   "type": "module",
   "engines": {
@@ -9,6 +9,7 @@
   "scripts": {
     "start": "node src/index.js",
     "test": "node --test --test-timeout=60000 \"test/*.test.js\"",
+    "ready": "node scripts/ready.js",
     "backup": "scripts/backup.sh",
     "demo": "node scripts/demo.js",
     "photos": "node scripts/add-photos.js",
@@ -24,6 +25,7 @@
     "@socket.io/redis-emitter": "^5.1.0",
     "fastify": "^5.12.10",
     "ioredis": "^6.2.0",
+    "mongodb": "^8.0.0",
     "pg": "^8.23.1",
     "sharp": "^0.35.6",
     "socket.io": "^4.8.4"

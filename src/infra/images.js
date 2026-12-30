@@ -14,19 +14,28 @@ async function fillsFrame(small) {
 }
 
 /** Re-encodes an uploaded picture. Nothing from the original file survives except the pixels, so no hidden data or scripts get through. */
-export async function saveImage(buf, dir, at = '/uploads') {
+export async function saveImage(buf, dir, at = '/uploads', { cloudinary, mongo } = {}) {
   let name = crypto.randomBytes(12).toString('hex');
+  let big, small;
   try {
     const img = sharp(buf, { limitInputPixels: 50_000_000, failOn: 'error' }).rotate();
     const { format, width, height } = await img.metadata();
     if (!['jpeg', 'png', 'webp', 'heif', 'avif'].includes(format)) throw new Error('format');
-    const [big, small] = await Promise.all([width > height * 1.5 ? 1800 : 1200, 360].map((s) => img.clone().resize(s, s, { fit: 'inside', withoutEnlargement: true }).webp({ quality: 82 }).toBuffer()));
+    [big, small] = await Promise.all([width > height * 1.5 ? 1800 : 1200, 360].map((s) => img.clone().resize(s, s, { fit: 'inside', withoutEnlargement: true }).webp({ quality: 82 }).toBuffer()));
     if (await fillsFrame(small)) name += '-full'; // the apps show these without a margin
-    await fs.mkdir(dir, { recursive: true });
-    await Promise.all([fs.writeFile(path.join(dir, `${name}.webp`), big), fs.writeFile(path.join(dir, `${name}-s.webp`), small)]);
   } catch (e) {
     if (e.code) throw e;
     bad('That file is not a picture we can read. Use a JPG, PNG or WebP photo.');
   }
+  if (at === '/uploads' && cloudinary?.enabled) {
+    const [main, thumb] = await Promise.all([
+      cloudinary.uploadWebp(big, name, 'uploads'),
+      cloudinary.uploadWebp(small, `${name}-s`, 'uploads'),
+    ]);
+    mongo?.record('media_assets', { publicId: main.publicId, url: main.url, thumbUrl: thumb.url, bytes: main.bytes, width: main.width, height: main.height, provider: 'cloudinary' });
+    return main.url;
+  }
+  await fs.mkdir(dir, { recursive: true });
+  await Promise.all([fs.writeFile(path.join(dir, `${name}.webp`), big), fs.writeFile(path.join(dir, `${name}-s.webp`), small)]);
   return `${at}/${name}.webp`;
 }

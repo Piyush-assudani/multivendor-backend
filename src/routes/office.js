@@ -1,13 +1,15 @@
+import { dropCookie, intoCookie } from '../http/cookie.js';
+import { deviceOf } from '../lib/device.js';
 import { check } from '../lib/check.js';
 import { orderNumber } from '../modules/orders.js';
-import { ApiError, missing } from '../lib/errors.js';
+import { ApiError, bad, missing } from '../lib/errors.js';
 import { upi } from '../modules/settings.js';
 
 /** The admin panel. The third word of every line is the permission it needs. */
-export default function ({ content, chat, upload, config, guard, errors, on, db, sessions, live, settings, auth, restaurants, orders, money, admin, roles, ticket, why }) {
-  on('POST', '/api/admin/login', 'open', ({ body, ip }) => auth.staffLogin(body, ip));
+export default function ({ news, content, chat, upload, config, guard, errors, on, db, sessions, live, settings, auth, restaurants, orders, money, admin, roles, ticket, why }) {
+  on('POST', '/api/admin/login', 'open', async ({ req, reply, body, ip }) => intoCookie(req, reply, 'staff', auth.STAFF_SECONDS, await auth.staffLogin(body, ip, deviceOf(req))));
   on('GET', '/api/admin/me', 'office', async ({ x }) => ({ ...auth.me(x), mustChange: !!x.mustChange, rights: await roles.rights(x.role), title: (await db.get('SELECT title FROM roles WHERE name = $1', x.role))?.title, twoSteps: !!(await db.get("SELECT totp_secret <> '' t FROM staff WHERE id = $1", x.id))?.t, shop: (await settings()).appName }));
-  on('POST', '/api/admin/logout', 'office', async ({ x }) => { await sessions.end(x.hash); live.cut(`session:${x.hash}`); });
+  on('POST', '/api/admin/logout', 'office', async ({ x, req, reply }) => { dropCookie(req, reply, 'staff'); await sessions.end(x.hash); live.cut(`session:${x.hash}`); });
   on('POST', '/api/admin/password', 'office', async ({ x, body, note }) => { await auth.changePassword(x, body); await note('changed the password', 'staff', x.id); });
   on('POST', '/api/admin/two/start', 'office', ({ x }) => auth.twoStart(x));
   on('POST', '/api/admin/two/on', 'office', async ({ x, body, note }) => { await auth.twoOn(x, body); await note('turned the second step on', 'staff', x.id); });
@@ -29,6 +31,9 @@ export default function ({ content, chat, upload, config, guard, errors, on, db,
   on('POST', '/api/admin/issues/:id', 'issues', async ({ id, body, x, note }) => { if (body.refund > 0 && !(await roles.may(x.role, 'refunds'))) throw new ApiError(403, 'Your login cannot give money back'); const r = await orders.settleIssue(id, body, x.name); await note('answered a complaint about', 'order', r.orderId, `${orderNumber(r.orderId)}, refund ₹${r.refund}, paid by ${body.from ?? 'platform'}`); });
   on('GET', '/api/admin/notices', 'offers', () => admin.told());
   on('POST', '/api/admin/notices', 'offers', async ({ body, x, note }) => { const r = await admin.tell(body, x.name); await note(`sent a message to every ${r.kind}`, 'notice', '', r.title); });
+  on('GET', '/api/admin/campaigns', 'offers', () => news.list());
+  on('POST', '/api/admin/campaigns', 'offers', async ({ body, x, note }) => { const c = await news.plan(body, x.name); await note('wrote a message to customers', 'campaign', c.id, c.title); return c; });
+  on('DELETE', '/api/admin/campaigns/:id', 'offers', async ({ id, note }) => { const r = await news.stop(id); await note('stopped the message', 'campaign', id); return r; });
   on('GET', '/api/admin/reports', 'money', ({ q }) => money.report(q));
   on('POST', '/api/admin/reports/csv', 'money', async ({ body, note }) => { await money.report(body); await note('exported', 'report', '', `${body.from} to ${body.to}`); return ticket({ kind: 'csv', q: { from: body.from, to: body.to } }); });
   for (const [name, one, side] of [['restaurants', 'restaurant', 'restaurant'], ['riders', 'rider', 'rider']]) {
@@ -37,6 +42,13 @@ export default function ({ content, chat, upload, config, guard, errors, on, db,
     on('GET', `/api/admin/${name}/:id/money`, 'money', ({ id }) => money.statement(side, id));
     on('POST', `/api/admin/${name}/:id/settle`, 'money', async ({ id, body, x, note }) => { const p = await money.settle(side, id, body, x.name); await note('settled money with', one, id, `₹${p.amount}, ${p.reference}`); return p; });
   }
+  // a new SIM, or a sample restaurant that becomes a real one. Whoever has the number has the login, so this needs the right for money too
+  for (const [name, one, table, kind] of [['restaurants', 'restaurant', 'restaurants', 'partner'], ['riders', 'rider', 'riders', 'rider']]) on('POST', `/api/admin/${name}/:id/phone`, name, async ({ id, body, x, note }) => {
+    if (!(await roles.may(x.role, 'money'))) throw new ApiError(403, 'Only the owner can change the number somebody logs in with');
+    const phone = typeof body.phone === 'string' && /^[6-9]\d{9}$/.test(body.phone) ? body.phone : bad('Enter a 10-digit mobile number'), old = (await db.get(`SELECT phone, name FROM ${table} WHERE id = $1`, id)) ?? missing(); if (old.phone.startsWith('deleted-')) bad('This account was deleted');
+    try { await db.run(`UPDATE ${table} SET phone = $2 WHERE id = $1`, id, phone); } catch (e) { if (e.code === '23505') bad('Another account already uses this number'); throw e; }
+    await sessions.endAll(kind, id); live.to(kind, id, 'me', {}); await note('changed the login number of', one, id, old.name, { from: `...${old.phone.slice(-3)}`, to: `...${phone.slice(-3)}` }); return { phone };
+  });
   on('GET', '/api/admin/restaurants/:id', 'restaurants', async ({ id }) => ({ ...(await restaurants.mine(id)), sections: await admin.menu(id) }));
   on('PUT', '/api/admin/restaurants/:id', 'restaurants', async ({ id, body, x, note }) => { const old = await restaurants.mine(id); if (body.upi !== old.upi && !(await roles.may(x.role, 'money'))) throw new ApiError(403, 'Only the owner can change where the money goes'); const r = await restaurants.saveMine(id, body, { office: true }), keys = Object.keys(r).filter((k) => typeof r[k] !== 'object' && r[k] !== old[k]); await note('changed', 'restaurant', id, r.name, { before: Object.fromEntries(keys.map((k) => [k, old[k]])), after: Object.fromEntries(keys.map((k) => [k, r[k]])) }); return r; });
   on('POST', '/api/admin/restaurants/:id/commission', 'money', async ({ id, body, note }) => { await admin.setCommission(id, body.percent); await note('changed the commission of', 'restaurant', id, `${body.percent}%`); });

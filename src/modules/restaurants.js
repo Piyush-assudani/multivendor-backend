@@ -4,6 +4,8 @@ import { check, like } from '../lib/check.js';
 import { ApiError, bad, missing } from '../lib/errors.js';
 import { COUPON_RUNS, deliveryFee, travelMinutes } from './cart.js';
 import { cuisineArt } from './art.js';
+import { makeFind, rankSql } from './find.js';
+import { moment } from './words.js';
 import { spot, upi } from './settings.js';
 
 export const CUISINES = ['North Indian', 'Rajasthani', 'Gujarati', 'South Indian', 'Chinese', 'Biryani', 'Pizza', 'Burgers', 'Rolls', 'Street food', 'Thali', 'Momos', 'Sandwiches', 'Sweets', 'Ice cream', 'Cakes', 'Beverages', 'Healthy'];
@@ -27,17 +29,20 @@ export async function saveCoupon(db, id, b, restaurantId) {
   } catch (e) { if (e.code === '23505') bad(`${code} already exists`); throw e; }
 }
 
-export function makeRestaurants({ config, db, redis, settings, live }) {
+/** Veg people choose: 1 only from pure veg kitchens, 2 veg dishes of every kitchen. */
+const VEG_THERE = "EXISTS (SELECT 1 FROM dishes v WHERE v.restaurant_id = x.id AND v.deleted_at IS NULL AND v.diet = 'veg')", veg = (q) => (q.veg === '1' ? "AND d.diet = 'veg' AND x.pure_veg" : q.veg === '2' ? "AND d.diet = 'veg'" : '');
+
+export function makeRestaurants({ config, db, redis, settings, live, content }) {
   const card = (r, s) => ({
     id: r.id, name: r.name, image: r.image, cuisines: r.cuisines, area: r.area, pureVeg: r.pure_veg, priceForTwo: r.price_for_two, rating: stars(r), reviews: r.reviews, isNew: !r.reviews, open: s.open && r.now_open, opens: r.opens, closes: r.closes, pausedUntil: r.paused_until > Date.now() ? r.paused_until : null, shut: !r.open || !s.open, offDays: r.off_days, minOrder: r.min_order,
-    metres: r.metres, minutes: r.prep_minutes + r.rush + travelMinutes(r.metres), delivery: deliveryFee(s, r.metres), offer: r.offer ?? '',
+    metres: r.metres, minutes: r.prep_minutes + r.rush + travelMinutes(r.metres), delivery: deliveryFee(s, r.metres), offer: r.offer ?? '', tag: r.sold >= 100 ? `${Math.floor(r.sold / 100) * 100}+ orders so far` : '',
   });
   // the best running offer of the restaurant itself, else none
   const CARDS = `SELECT r.*, rush(r) rush, is_open(r) now_open, metres($1, $2, r.lat, r.lng) metres, (SELECT c.title FROM coupons c WHERE c.restaurant_id = r.id AND ${COUPON_RUNS} ORDER BY c.value DESC LIMIT 1) offer FROM restaurants r WHERE r.status = 'live' AND r.lat BETWEEN $1 - 0.3 AND $1 + 0.3 AND r.lng BETWEEN $2 - 0.3 AND $2 + 0.3 AND EXISTS (SELECT 1 FROM dishes d WHERE d.restaurant_id = r.id AND d.deleted_at IS NULL)`;
 
   /** Lists are the same for everybody in the same street, so one answer serves them all for some seconds. The bill always asks the database. */
   const near = (q) => { const at = place(q), r = (n) => Math.round(n * 1000) / 1000; return { ...q, lat: r(at.lat), lng: r(at.lng) }; };
-  const quick = (name, q, fn) => (config.cacheSeconds ? redis.cached(`${name}:${JSON.stringify(['lat', 'lng', 'q', 'cuisine', 'veg', 'rating', 'offers', 'fast', 'cheap', 'sort', 'page'].map((k) => String(q[k] ?? '').slice(0, 60)))}`, config.cacheSeconds, fn) : fn());
+  const quick = (name, q, fn) => (config.cacheSeconds ? redis.cached(`${name}:${JSON.stringify(['lat', 'lng', 'q', 'cuisine', 'veg', 'rating', 'offers', 'fast', 'cheap', 'sort', 'page', 'max'].map((k) => String(q[k] ?? '').slice(0, 60)))}`, config.cacheSeconds, fn) : fn());
 
   /** Restaurants that deliver to this place. Open ones always come first. */
   const list = async (raw) => { const q = near(raw); return quick('list', q, () => listNow(q)); };
@@ -45,7 +50,7 @@ export function makeRestaurants({ config, db, redis, settings, live }) {
     const s = await settings(), at = place(q), term = check.text(q.q, 'Search', { max: 60 }), p = [at.lat, at.lng, s.maxKm * 1000], where = ['metres <= $3'];
     const add = (sql, v) => { p.push(v); where.push(sql.replaceAll('?', `$${p.length}`)); };
     if (q.cuisine) add('? = ANY(cuisines)', String(q.cuisine).slice(0, 40));
-    if (q.veg === '1') where.push('pure_veg');
+    if (q.veg === '1') where.push('pure_veg'); if (q.veg === '2') where.push(VEG_THERE);
     if (q.rating === '1') where.push('reviews > 0 AND stars >= 4 * reviews');
     if (q.offers === '1') where.push('offer IS NOT NULL');
     if (q.cheap === '1') where.push('price_for_two <= 300');
@@ -53,7 +58,7 @@ export function makeRestaurants({ config, db, redis, settings, live }) {
     for (const w of words(term)) add(`(${fits("name || ' ' || array_to_string(cuisines, ' ')", w, loose)} OR EXISTS (SELECT 1 FROM dishes d WHERE d.restaurant_id = x.id AND d.deleted_at IS NULL AND ${fits('d.name', w, loose)}))`, w);
     // a place that is called this, or cooks this, comes before one that has it somewhere on the menu
     let best = ''; if (term && !loose) { p.push(like(term)); best = `(name ILIKE $${p.length} OR array_to_string(cuisines, ' ') ILIKE $${p.length}) DESC, `; }
-    const sort = { rating: 'stars::real / GREATEST(1, reviews) DESC', time: 'prep_minutes + rush + metres * 0.0035', cost: 'price_for_two', cost_desc: 'price_for_two DESC', near: 'metres' }, order = typeof q.sort === 'string' && Object.hasOwn(sort, q.sort) ? sort[q.sort] : 'sold DESC', page = check.num(q.page, 1, { min: 1, max: 100 });
+    const sort = { rating: 'stars::real / GREATEST(1, reviews) DESC', time: 'prep_minutes + rush + metres * 0.0035', cost: 'price_for_two', cost_desc: 'price_for_two DESC', near: 'metres' }, order = typeof q.sort === 'string' && Object.hasOwn(sort, q.sort) ? sort[q.sort] : `${rankSql((await content.all()).ranking)} DESC`, page = check.num(q.page, 1, { min: 1, max: 100 });
     const rows = await db.all(`SELECT *, count(*) OVER () total FROM (${CARDS}) x WHERE ${where.join(' AND ')} ORDER BY now_open DESC, ${best}${order}, id LIMIT 20 OFFSET ${(page - 1) * 20}`, ...p);
     if (term && !rows.length && !loose && page === 1) return listNow(q, true);
     return { restaurants: rows.map((r) => card(r, s)), total: rows[0]?.total ?? 0, page };
@@ -64,14 +69,30 @@ export function makeRestaurants({ config, db, redis, settings, live }) {
   const place = (q) => { const lat = Number(q.lat), lng = Number(q.lng); return q.lat == null || q.lat === '' ? bad('Choose where the food should go') : spot({ lat, lng }); };
 
   async function home(raw, userId) {
-    const q = near(raw), all = await quick('home', q, () => homeNow(q)), old = userId && await db.get(ORDERED, userId);
-    return { ...all, coupons: all.coupons.filter((c) => !(old && c.firstOrder)) };
+    const q = near(raw), all = await quick('home', q, () => homeNow(q)); if (!userId) return all;
+    const [old, h, w] = await Promise.all([db.get(ORDERED, userId), find.history(userId), content.all()]), list = all.restaurants.map((r, i) => {
+      const times = h.places[r.id] ?? 0, same = r.cuisines.some((c) => h.kinds.includes(c));
+      return [r.open, -i + w.ranking.own * (Math.min(times, 4) * .5 + (same ? .6 : 0)), times ? { ...r, tag: times === 1 ? 'You ordered here before' : `You ordered here ${times} times` } : r]; // each point of "own" lifts it by some places
+    });
+    return { ...all, restaurants: raw.sort ? all.restaurants : list.sort((a, b) => b[0] - a[0] || b[1] - a[1]).map((x) => x[2]), coupons: all.coupons.filter((c) => !(old && c.firstOrder)), forYou: await forYou(q, h) };
+  }
+  /** Dishes of the kinds this person likes, from kitchens they do not know yet. */
+  async function forYou(q, h) {
+    if (!h.kinds.length) return [];
+    const s = await settings(), at = place(q);
+    return (await db.all(`SELECT * FROM (SELECT d.*, x.name restaurant, x.now_open, x.metres, x.prep_minutes, x.rush, x.stars, x.reviews, row_number() OVER (PARTITION BY x.id ORDER BY d.star DESC, d.sold DESC, d.id) nth FROM (${CARDS}) x JOIN dishes d ON d.restaurant_id = x.id WHERE x.metres <= $3 AND x.now_open AND x.cuisines && $4 AND NOT (x.id = ANY($5::bigint[])) AND d.deleted_at IS NULL AND d.available ${veg(q)}) y WHERE nth <= 2 ORDER BY image = '', nth, sold DESC, id LIMIT 10`, at.lat, at.lng, s.maxKm * 1000, h.kinds, Object.keys(h.places).map(Number))).map((d) => dishCard(d, s));
   }
   const ORDERED = "SELECT 1 FROM orders WHERE user_id = $1 AND status <> 'cancelled' UNION ALL SELECT 1 FROM users WHERE id = $1 AND ordered LIMIT 1";
   async function homeNow(q) {
     const s = await settings(), at = place(q);
-    const [all, cuisines, coupons] = await Promise.all([list(q), db.all(`SELECT c name, count(*) n FROM (${CARDS}) x, unnest(cuisines) c WHERE metres <= $3 GROUP BY 1 ORDER BY 2 DESC, 1`, at.lat, at.lng, s.maxKm * 1000), db.all(`SELECT * FROM coupons WHERE restaurant_id IS NULL AND ${COUPON_RUNS} ORDER BY min_order, id LIMIT 10`)]);
+    const [all, cuisines, coupons] = await Promise.all([list(q), db.all(`SELECT c name, count(*) n FROM (${CARDS}) x, unnest(cuisines) c WHERE metres <= $3 ${q.veg === '1' ? 'AND pure_veg' : ''} GROUP BY 1 ORDER BY 2 DESC, 1`, at.lat, at.lng, s.maxKm * 1000), db.all(`SELECT * FROM coupons WHERE restaurant_id IS NULL AND ${COUPON_RUNS} ORDER BY min_order, id LIMIT 10`)]);
     const names = pictured(cuisines.map((c) => c.name)); return { ...all, cuisines: names, cuisineArt: cuisineArt(names), coupons: coupons.map(couponOut) };
+  }
+
+  /** All coupons somebody can use around here: ours, and those of the kitchens that reach them. */
+  async function offers(q, userId) {
+    const s = await settings(), at = place(q), [ours, theirs, old] = await Promise.all([db.all(`SELECT * FROM coupons WHERE restaurant_id IS NULL AND ${COUPON_RUNS} ORDER BY min_order, id LIMIT 20`), db.all(`SELECT c.*, x.name place, x.image FROM (${CARDS}) x JOIN coupons c ON c.restaurant_id = x.id WHERE x.metres <= $3 AND x.now_open AND ${COUPON_RUNS.replaceAll(/\b(active|ends_at|usage_limit|used)\b/g, 'c.$1')} ORDER BY c.value DESC, c.id LIMIT 40`, at.lat, at.lng, s.maxKm * 1000), userId && db.get(ORDERED, userId)]);
+    return { ours: ours.filter((c) => !(old && c.first_order)).map(couponOut), theirs: theirs.map((c) => ({ ...couponOut(c), restaurant: c.place, image: c.image })) };
   }
 
   /** What this customer saved, also the ones that are closed or too far today. */
@@ -83,20 +104,14 @@ export function makeRestaurants({ config, db, redis, settings, live }) {
   /** What the search page shows before anything is typed: what sells most around here, at most two dishes of one restaurant. */
   const explore = async (raw) => { const q = near(raw); return quick('explore', q, async () => {
     const s = await settings(), at = place(q);
-    const rows = await db.all(`SELECT * FROM (SELECT d.*, x.name restaurant, x.now_open, x.metres, x.prep_minutes, x.rush, x.stars, x.reviews, row_number() OVER (PARTITION BY x.id ORDER BY d.star DESC, d.sold DESC, d.id) nth FROM (${CARDS}) x JOIN dishes d ON d.restaurant_id = x.id WHERE x.metres <= $3 AND x.now_open AND d.deleted_at IS NULL AND d.available ${q.veg === '1' ? "AND d.diet = 'veg'" : ''}) y WHERE nth <= 2 ORDER BY image = '', nth, sold DESC, id LIMIT 12`, at.lat, at.lng, s.maxKm * 1000);
-    const c = await db.all(`SELECT c name FROM (${CARDS}) x, unnest(cuisines) c WHERE metres <= $3 GROUP BY 1 ORDER BY count(*) DESC, 1`, at.lat, at.lng, s.maxKm * 1000), names = pictured(c.map((x) => x.name));
-    return { dishes: rows.map((d) => dishCard(d, s)), cuisines: names, cuisineArt: cuisineArt(names) };
+    const rows = await db.all(`SELECT * FROM (SELECT d.*, x.name restaurant, x.now_open, x.metres, x.prep_minutes, x.rush, x.stars, x.reviews, row_number() OVER (PARTITION BY x.id ORDER BY d.star DESC, d.sold DESC, d.id) nth FROM (${CARDS}) x JOIN dishes d ON d.restaurant_id = x.id WHERE x.metres <= $3 AND x.now_open AND d.deleted_at IS NULL AND d.available ${veg(q)}) y WHERE nth <= 2 ORDER BY image = '', nth, sold DESC, id LIMIT 12`, at.lat, at.lng, s.maxKm * 1000);
+    const c = await db.all(`SELECT c name FROM (${CARDS}) x, unnest(cuisines) c WHERE metres <= $3 ${q.veg === '1' ? 'AND pure_veg' : ''} GROUP BY 1 ORDER BY count(*) DESC, 1`, at.lat, at.lng, s.maxKm * 1000), names = pictured(c.map((x) => x.name));
+    const now = moment(), pick = (where, ...p) => db.all(`SELECT * FROM (SELECT d.*, x.name restaurant, x.now_open, x.metres, x.prep_minutes, x.rush, x.stars, x.reviews, row_number() OVER (PARTITION BY x.id ORDER BY d.image = '', d.star DESC, d.sold DESC, d.id) nth FROM (${CARDS}) x JOIN dishes d ON d.restaurant_id = x.id WHERE x.metres <= $3 AND x.now_open AND d.deleted_at IS NULL AND d.available ${veg(q)} AND ${where}) y WHERE nth <= 2 ORDER BY image = '', nth, sold DESC, id LIMIT 10`, at.lat, at.lng, s.maxKm * 1000, ...p);
+    const [right, small] = await Promise.all([pick('d.name ILIKE ANY($4)', now.like.map((w) => `%${w}%`)), pick('d.price <= $4', 150)]);
+    return { dishes: rows.map((d) => dishCard(d, s)), cuisines: names, cuisineArt: cuisineArt(names), moment: { key: now.key, title: now.title, dishes: right.map((d) => dishCard(d, s)) }, budget: { max: 150, dishes: small.map((d) => dishCard(d, s)) }, trending: await find.trending(q, rows.map((d) => d.name)) };
   }); };
 
-  /** Dishes by name, from places that deliver here. */
-  async function search(q) {
-    const s = await settings(), at = place(q), term = check.text(q.q, 'Search', { max: 60 });
-    if (term.length < 2) return { restaurants: [], dishes: [] };
-    const ws = words(term); if (!ws.length) return { restaurants: [], dishes: [] };
-    const find = (loose) => db.all(`SELECT d.*, x.name restaurant, x.now_open, x.metres, x.prep_minutes, x.rush, x.stars, x.reviews FROM (${CARDS}) x JOIN dishes d ON d.restaurant_id = x.id WHERE x.metres <= $3 AND d.deleted_at IS NULL AND d.available AND ${ws.map((w, i) => fits('d.name', w, loose).replaceAll('?', `$${i + 4}`)).join(' AND ')} ${q.veg === '1' ? "AND d.diet = 'veg'" : ''} ORDER BY x.now_open DESC, d.sold DESC, d.id LIMIT 30`, at.lat, at.lng, s.maxKm * 1000, ...ws);
-    const { restaurants } = await list(q); let dishes = await find(false); if (!dishes.length) dishes = await find(true);
-    return { restaurants, dishes: dishes.map((d) => dishCard(d, s)) };
-  }
+  const find = makeFind({ db, redis, settings, content, quick, near, place, card, dishCard, CARDS });
 
   const menu = async (id) => {
     const [sections, dishes] = await Promise.all([db.all('SELECT id, name, sort FROM sections WHERE restaurant_id = $1 ORDER BY sort, id', id), db.all('SELECT * FROM dishes WHERE restaurant_id = $1 AND deleted_at IS NULL ORDER BY sort, id', id)]);
@@ -216,5 +231,5 @@ export function makeRestaurants({ config, db, redis, settings, live }) {
     if (paper) for (const f of [paper, paper.replace('.webp', '-s.webp')]) await fs.promises.rm(path.join(config.dataDir, 'papers', path.basename(f)), { force: true });
   }
 
-  return { setRush, sectionOn, explore, leave, list, home, saved, search, detail, menu, mine, saveMine, setOpen, saveSection, sortSections, removeSection, saveDish, setAvailable, sortDishes, bringBack, numbers, removeDish };
+  return { offers, setRush, sectionOn, explore, leave, list, home, saved, search: find.search, suggest: find.suggest, history: find.history, detail, menu, mine, saveMine, setOpen, saveSection, sortSections, removeSection, saveDish, setAvailable, sortDishes, bringBack, numbers, removeDish };
 }

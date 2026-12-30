@@ -4,13 +4,15 @@ import { check } from '../lib/check.js';
 import { ApiError, bad } from '../lib/errors.js';
 import { checkPassword, hashPassword, DUMMY } from '../lib/password.js';
 import { matches, newSecret } from '../lib/totp.js';
+import { makeOtpPanel } from '../otp-panel.js';
 import { sendLoginCode } from '../whatsapp.js';
+import { DEMO_PHONES } from './demo.js';
 
 const MIN = 60_000, HOUR = 60 * MIN, DAYS = 60 * 86400, STAFF_SECONDS = 12 * 3600;
 const TABLE = { customer: 'users', partner: 'restaurants', rider: 'riders' };
 
 export function makeAuth({ config, db, redis, sessions, live, audit }) {
-  const blocker = makeBlocker(redis);
+  const blocker = makeBlocker(redis), panel = config.otpPanel && makeOtpPanel(config.otpPanel);
   const { client: r, k } = redis, mac = (id, code) => crypto.createHmac('sha256', id).update(code).digest('hex');
   const who = (kind, phone) => { check.one(kind, Object.keys(TABLE), 'Choose how you want to log in'); if (typeof phone !== 'string' || !/^[6-9]\d{9}$/.test(phone)) bad('Enter a 10-digit mobile number'); return `${kind}:${phone}`; };
 
@@ -21,6 +23,8 @@ export function makeAuth({ config, db, redis, sessions, live, audit }) {
     const id = who(kind, phone);
     // on a public test server: only these numbers see their code on the screen, nobody can log in as somebody else
     if (config.otpMode === 'dev' && config.devPhones.length && !config.devPhones.includes(phone)) throw new ApiError(403, 'This is a test server. Your number is not on the list.');
+    // the numbers of the sample restaurants are made up, but somebody may really have one
+    if (config.production && kind !== 'customer' && DEMO_PHONES.has(phone)) throw new ApiError(403, 'This number belongs to a sample account. The office can put in the real number.');
     if (config.otpMode === 'off') throw new ApiError(503, 'Phone login is not set up yet');
     await redis.limit(`otp-ip:${ip}`, 200, HOUR); // phone companies put many people behind one address
     await blocker.check(ip);
@@ -30,6 +34,10 @@ export function makeAuth({ config, db, redis, sessions, live, audit }) {
     if (config.review.phone === phone) { await r.set(k(`otp:${id}`), mac(id, config.review.code), 'EX', 300); return { sent: true, by: config.otpMode, resendAfter: 30 }; }
     // every WhatsApp message costs money, so there is a ceiling for all of them together
     if (config.otpMode === 'whatsapp') { const full = 'Too many people are logging in right now. Try again in a few minutes.'; await redis.limit('otp-all', config.otpBudget, HOUR, full); await redis.limit('otp-all-day', config.otpPerDay, 24 * HOUR, full); }
+    if (panel) {
+      await r.del(k(`otp:${id}`)); const sent = await panel.send(phone); // the panel keeps the code; here is only its number
+      await r.multi().set(k(`otp:${id}`), `panel:${sent}`, 'EX', config.otpPanel.minutes * 60).del(k(`limit:otp-try:${id}`)).exec(); return { sent: true, by: 'whatsapp', resendAfter: 30 };
+    }
     const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
     await r.set(k(`otp:${id}`), mac(id, code), 'EX', 300);
     await r.del(k(`limit:otp-try:${id}`));
@@ -39,7 +47,7 @@ export function makeAuth({ config, db, redis, sessions, live, audit }) {
   }
 
   /** A new number gets an account of this kind. Restaurants and riders start as a draft and cannot do anything until the office approves them. */
-  async function verifyCode({ kind = 'customer', phone, code }, ip) {
+  async function verifyCode({ kind = 'customer', phone, code }, ip, device = '') {
     const id = who(kind, phone);
     if (typeof code !== 'string' || !/^\d{6}$/.test(code)) bad('Enter the 6-digit code');
     await blocker.check(ip);
@@ -47,15 +55,16 @@ export function makeAuth({ config, db, redis, sessions, live, audit }) {
     await redis.limit(`otp-try:${id}`, 5, 5 * MIN, 'Too many wrong codes. Ask for a new one.');
     const want = await r.get(k(`otp:${id}`));
     if (!want) bad('This code has expired. Ask for a new one.');
-    if (!crypto.timingSafeEqual(Buffer.from(want), Buffer.from(mac(id, code)))) { await blocker.strike(ip); bad('That code is not right'); }
+    const right = want.startsWith('panel:') ? !!panel && await panel.verify(phone, want.slice(6), code) : crypto.timingSafeEqual(Buffer.from(want), Buffer.from(mac(id, code)));
+    if (!right) { await blocker.strike(ip); bad('That code is not right'); }
     if (!(await r.del(k(`otp:${id}`)))) bad('This code was already used. Ask for a new one.');
     const p = await db.get(`INSERT INTO ${TABLE[kind]} (phone) VALUES ($1) ON CONFLICT (phone) DO UPDATE SET phone = excluded.phone RETURNING *`, phone);
     if (kind === 'customer') { const g = await db.get('DELETE FROM gone WHERE phone_mac = $1 RETURNING refused, ordered', await phoneMac(phone)); if (g) await db.run('UPDATE users SET refused = $2, ordered = $3 WHERE id = $1', p.id, g.refused, g.ordered); }
-    return { token: await sessions.start({ kind, id: p.id }, DAYS) };
+    return { token: await sessions.start({ kind, id: p.id, device, at: Date.now() }, DAYS) };
   }
 
   const me = (s) => ({ id: s.id, name: s.name, role: s.role });
-  async function staffLogin(body, ip) {
+  async function staffLogin(body, ip, device = '') {
     const email = check.email(body.email);
     if (typeof body.password !== 'string' || body.password.length > 200) bad('Enter your password');
     await blocker.check(ip);
@@ -70,7 +79,7 @@ export function makeAuth({ config, db, redis, sessions, live, audit }) {
     await r.del(k(`limit:login:${email}`));
     await db.run('UPDATE staff SET last_login_at = now() WHERE id = $1', s.id);
     await audit({ actor: s.name, action: 'logged in', entity: 'staff', entityId: s.id, ip });
-    return { token: await sessions.start({ kind: 'staff', id: s.id, name: s.name, role: s.role, mustChange: s.must_change }, STAFF_SECONDS), me: me(s), mustChange: s.must_change };
+    return { token: await sessions.start({ kind: 'staff', id: s.id, name: s.name, role: s.role, mustChange: s.must_change, device, at: Date.now() }, STAFF_SECONDS), me: me(s), mustChange: s.must_change };
   }
   /** Takes a code of the second step. The update lets each code through only once, also when two people send it at the same moment. */
   const spend = async (s, code) => { const step = matches(s.totp_secret, code, s.totp_used); return step > 0 && (await db.run('UPDATE staff SET totp_used = $2 WHERE id = $1 AND totp_used < $2', s.id, step)) === 1; };
@@ -102,5 +111,5 @@ export function makeAuth({ config, db, redis, sessions, live, audit }) {
   }
   /** Ends every login of a person, on every device, also the live connection. */
   async function kick(kind, id) { await sessions.endAll(kind, id); live.cut(`${kind}:${id}`); }
-  return { twoStart, twoOn, twoOff, phoneMac, sendCode, verifyCode, staffLogin, changePassword, me, kick };
+  return { DAYS, STAFF_SECONDS, twoStart, twoOn, twoOff, phoneMac, sendCode, verifyCode, staffLogin, changePassword, me, kick };
 }

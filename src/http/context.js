@@ -24,7 +24,7 @@ export function makeContext(app, s, uploads) {
     return (await fn({ req, reply, body, id, q: req.query, x, ip: req.ip, note })) ?? { ok: true };
   } });
 
-  const picture = async (req, dir, at) => { const f = await req.file(); if (!f) bad('Choose a picture'); return { path: await saveImage(await f.toBuffer(), dir, at) }; };
+  const picture = async (req, dir, at) => { const f = await req.file(); if (!f) bad('Choose a picture'); return { path: await saveImage(await f.toBuffer(), dir, at, { cloudinary: s.cloudinary, mongo: s.mongo }) }; };
   const upload = async ({ req, x }) => { await redis.limit(`upload:${x.kind}:${x.id}`, 100, 3600_000, 'Too many pictures. Try again in an hour.'); return picture(req, uploads); };
   // Licences are private: kept apart from the other pictures, shown only to the office and to whoever sent them.
   const papers = path.join(config.dataDir, 'papers'); fs.mkdirSync(papers, { recursive: true, mode: 0o700 });
@@ -38,7 +38,7 @@ export function makeContext(app, s, uploads) {
   const stepped = (fn) => async (c) => { await fn(c); return orders.read(c.id, c.x.kind); };
   const why = (b) => check.text(b.reason, 'a reason', { min: 3, max: 200 });
   const notices = (kind, table) => async ({ x }) => {
-    const rows = await db.all(`SELECT n.id, n.title, n.text, n.order_id "orderId", n.at FROM notices n JOIN ${table} p ON p.id = $1 WHERE n.kind = '${kind}' AND (n.person_id = $1 OR (n.person_id IS NULL AND n.at > p.created_at)) AND n.at > now() - interval '60 days' ORDER BY n.id DESC LIMIT 60`, x.id);
+    const rows = await db.all(`SELECT n.id, n.title, n.text, n.order_id "orderId", n.topic, n.go, n.value, n.image, n.at${kind === 'customer' ? ', n.at <= p.notices_seen_at seen' : ''} FROM notices n JOIN ${table} p ON p.id = $1 WHERE ${kind === 'customer' ? "(n.topic <> 'offer' OR p.wants_offers) AND " : ''} n.kind = '${kind}' AND (n.person_id = $1 OR (n.person_id IS NULL AND n.at > p.created_at)) AND n.at > now() - interval '60 days' ORDER BY n.id DESC LIMIT 60`, x.id);
     if (kind === 'customer') await db.run('UPDATE users SET notices_seen_at = now() WHERE id = $1', x.id);
     return { notices: rows };
   };
