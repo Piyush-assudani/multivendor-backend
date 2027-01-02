@@ -21,8 +21,13 @@ export default function ({ content, chat, papers, guard, errors, intelligence, a
       const ok = (isRider && await roles.may(x.role, 'riders')) || (isShop && await roles.may(x.role, 'restaurants')) || (!isRider && !isShop && (await roles.may(x.role, 'riders') || await roles.may(x.role, 'restaurants')));
       if (!ok) missing();
     } else if (!mine || !((await db.one(mine, { id: x.id }))?.paper === name || await redis.client.get(redis.k(`paper:${name}`)) === `${x.kind}:${x.id}`)) missing();
-    return reply.type('image/webp').send(await fs.promises.readFile(path.join(papers, file)).catch(() => missing()));
+    const base = path.resolve(papers) + path.sep, resolved = path.resolve(papers, file);
+    if (!resolved.startsWith(base)) missing();
+    return reply.type('image/webp').send(await fs.promises.readFile(resolved).catch(() => missing()));
   });
+
+  app.get('/healthz', async () => ({ ok: true }));
+  app.get('/readyz', async () => { guard.check(); await Promise.all([db.ping(), redis.client.ping()]); return { ok: true }; });
 
   on('GET', '/api/health', 'open', async () => { await Promise.all([db.ping(), redis.client.ping()]); });
   /** For a load balancer: can this process take more work? */

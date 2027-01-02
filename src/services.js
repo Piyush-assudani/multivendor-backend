@@ -27,5 +27,5 @@ export function makeServices(config) {
   const news = makeNews({ db, redis, live, content, notify: orders.notify });
   const admin = makeAdmin({ db, redis, live, auth, settings, restaurants, orders, roles, chat });
   const intelligence = makeIntelligence({ db, redis, live });
-  return { config, db, redis, cloudinary, sessions, live, settings, audit, auth, restaurants, orders, money, admin, errors, roles, content, growth, chat, news, intelligence, async close() { redis.client.disconnect(); await db.close(); } };
+  return { config, db, redis, cloudinary, sessions, live, settings, audit, auth, restaurants, orders, money, admin, errors, roles, content, growth, chat, news, intelligence, async close() { await redis.client.quit().catch(() => {}); await db.close(); } };
 }

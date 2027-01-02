@@ -20,6 +20,15 @@ export function makeContext(app, s, uploads) {
     const id = req.params?.id === undefined ? undefined : /^\d{1,15}$/.test(req.params.id) ? Number(req.params.id) : missing(); // only after the login, so a stranger learns nothing
     const body = req.body ?? {};
     if (typeof body !== 'object' || Array.isArray(body)) bad('The request was not valid');
+    const hasPoison = (o, d = 0) => {
+      if (!o || typeof o !== 'object' || d > 8) return false;
+      for (const k of Object.keys(o)) {
+        if (k === '__proto__' || k === 'constructor' || k === 'prototype') return true;
+        if (hasPoison(o[k], d + 1)) return true;
+      }
+      return false;
+    };
+    if (hasPoison(body)) bad('The request was not valid');
     const note = (action, entity, entityId, summary, change) => audit({ actor: x.name, action, entity, entityId, summary, change, ip: req.ip });
     return (await fn({ req, reply, body, id, q: req.query, x, ip: req.ip, note })) ?? { ok: true };
   } });

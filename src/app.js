@@ -35,7 +35,9 @@ export async function createApp(s) {
     genReqId: (req) => { const h = req.headers['x-request-id']; return typeof h === 'string' && /^[\w-]{6,64}$/.test(h) ? h : crypto.randomUUID(); },
   });
 
+  app.server.headersTimeout = 15_000;
   await app.register(helmet, {
+    frameguard: { action: 'deny' },
     contentSecurityPolicy: { useDefaults: false, directives: { defaultSrc: ["'self'"], scriptSrc: ["'self'", "'wasm-unsafe-eval'"], styleSrc: ["'self'", "'unsafe-inline'"], imgSrc: ["'self'", 'data:', 'blob:', 'https://res.cloudinary.com', MAPS], connectSrc: ["'self'", 'https://fonts.gstatic.com', 'blob:', 'https://res.cloudinary.com', MAPS], fontSrc: ["'self'", 'data:', 'https://fonts.gstatic.com'], workerSrc: ["'self'", 'blob:'], mediaSrc: ["'self'", 'blob:'], frameAncestors: ["'none'"], baseUri: ["'self'"], objectSrc: ["'none'"], formAction: ["'self'"] } },
     crossOriginEmbedderPolicy: false, crossOriginOpenerPolicy: { policy: 'same-origin' }, strictTransportSecurity: config.production, referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
   });
@@ -62,6 +64,7 @@ export async function createApp(s) {
   app.decorateRequest('session', null);
   app.addHook('onRequest', async (req, reply) => {
     const origin = req.headers.origin;
+    const sameOrigin = (() => { if (!origin) return true; try { return new URL(origin).host === req.headers.host; } catch { return false; } })();
     if (origin && config.allowedOrigins.includes(origin)) {
       reply.header('access-control-allow-origin', origin);
       reply.header('vary', 'Origin');
@@ -69,7 +72,7 @@ export async function createApp(s) {
       reply.header('access-control-allow-headers', 'Authorization, Content-Type, X-Web, X-As, X-App, X-Request-Id, X-Device-Id, X-Network-Type, X-App-Version, X-App-Language, X-Present-Lat, X-Present-Lng, X-Present-Accuracy, X-Vpn-Active, X-Device-Rooted, X-Mock-Location, X-Battery-Level');
       reply.header('access-control-allow-methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
       if (req.method === 'OPTIONS') return reply.code(204).send();
-    } else if (req.method === 'OPTIONS' && origin) {
+    } else if (origin && !sameOrigin && (req.method === 'OPTIONS' || (req.url.startsWith('/api/') && !['GET', 'HEAD'].includes(req.method)))) {
       return reply.code(403).send({ error: 'Origin not allowed' });
     }
     if (!req.url.startsWith('/api/')) return;

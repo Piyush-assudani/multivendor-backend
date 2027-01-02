@@ -4,7 +4,7 @@ const MAX_ID = Number.MAX_SAFE_INTEGER;
 /** Input checks. Every message is written for the person who fills in the form. */
 export const check = {
   text(v, field, { max = 120, min = 0 } = {}) {
-    const s = typeof v === 'string' ? v.replace(/\0/g, '').trim() : v == null ? '' : bad(`${field} must be text`);
+    const s = typeof v === 'string' ? v.replace(/\0/g, '').normalize('NFC').trim() : v == null ? '' : bad(`${field} must be text`);
     if (s.length < min) bad(min === 1 ? `Enter ${field}` : `${field} is too short`);
     if (s.length > max) bad(`${field} can be at most ${max} characters`);
     return s;
