@@ -11,13 +11,22 @@ async function people(t, who, offer = false) {
   const by = new Map((await t.agg('orders', [{ $group: { _id: '$user_id', done: n(done), month: n({ $and: [done, { $gt: ['$placed_at', at - 30 * DAY] }] }), lately: n({ $gt: ['$placed_at', at - 14 * DAY] }) } }])).map((o) => [o._id, o]));
   return users.map((u) => u.id).filter((id) => WHO[who](by.get(id)));
 }
+/** Computes all 4 audience segment sizes in a single pass instead of 4× full scans. */
+async function segmentSizes(t) {
+  const users = await t.list('users', there, { project: { _id: 1 } });
+  const at = Date.now(), done = { $eq: ['$status', 'delivered'] }, n = (c) => ({ $sum: { $cond: [c, 1, 0] } });
+  const by = new Map((await t.agg('orders', [{ $group: { _id: '$user_id', done: n(done), month: n({ $and: [done, { $gt: ['$placed_at', at - 30 * DAY] }] }), lately: n({ $gt: ['$placed_at', at - 14 * DAY] }) } }])).map((o) => [o._id, o]));
+  const counts = { all: users.length, new: 0, sleeping: 0, loyal: 0 };
+  for (const u of users) { const o = by.get(u.id); if (WHO.new(o)) counts.new++; if (WHO.sleeping(o)) counts.sleeping++; if (WHO.loyal(o)) counts.loyal++; }
+  return counts;
+}
 const GO = ['none', 'restaurant', 'cuisine', 'search', 'cart', 'invite', 'home'];
 /** Nobody wants to hear about offers at night: from ten in the evening until nine, India time, messages wait. */
 export const quiet = (now = new Date()) => { const h = (now.getUTCHours() + (now.getUTCMinutes() + 30) / 60 + 5) % 24; return h >= 22 || h < 9; };
 
 export function makeNews({ db, redis, live, content, notify }) {
   const out = (c) => ({ id: c.id, title: c.title, text: c.text, topic: c.topic, who: c.who, go: c.go, value: c.value, image: c.image, sendAt: c.send_at, sentAt: c.sent_at, reached: c.reached, stopped: c.stopped, actor: c.actor });
-  const list = async () => ({ campaigns: (await db.list('campaigns', {}, { sort: { id: -1 }, limit: 200 })).sort((a, b) => (b.sent_at ?? b.send_at) - (a.sent_at ?? a.send_at) || b.id - a.id).slice(0, 60).map(out), quiet: quiet(), sizes: Object.fromEntries(await Promise.all(Object.keys(WHO).map(async (k) => [k, (await people(db, k)).length]))) });
+  const list = async () => ({ campaigns: (await db.list('campaigns', {}, { sort: { id: -1 }, limit: 200 })).sort((a, b) => (b.sent_at ?? b.send_at) - (a.sent_at ?? a.send_at) || b.id - a.id).slice(0, 60).map(out), quiet: quiet(), sizes: await redis.cached('campaign-sizes', 60, () => segmentSizes(db)) });
   async function plan(b, actor) {
     const go = check.one(b.go ?? 'none', GO, 'Choose where a tap leads'), value = check.text(b.value, 'Where it leads', { max: 60, min: ['restaurant', 'cuisine', 'search'].includes(go) ? 1 : 0 }), at = b.sendAt == null ? Date.now() : check.int(b.sendAt, 'Time', { max: 1e14 });
     if (go === 'restaurant' && !(/^\d{1,12}$/.test(value) && await db.exists('restaurants', { id: Number(value), status: 'live' }))) bad('Choose the restaurant');

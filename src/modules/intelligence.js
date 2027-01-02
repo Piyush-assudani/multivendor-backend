@@ -76,6 +76,7 @@ export function makeIntelligence({ db, redis, live }) {
       flags,
       ip: ip ?? '',
       at: Date.now(),
+      ttl_at: new Date(),
     });
 
     if (risk >= 45 && kind === 'rider' && mockLocation) {
