@@ -14,7 +14,7 @@ export function makeBlocker(redis) {
   const { client: r, k } = redis;
   return {
     async check(ip) { if (await r.exists(k(`blocked:${ip}`))) throw new ApiError(429, 'Too many wrong tries from your network. Try again in an hour.', { retryAfter: 3600 }); },
-    async strike(ip) { const n = await r.incr(k(`strikes:${ip}`)); if (n === 1) await r.expire(k(`strikes:${ip}`), 900); if (n >= 60) await r.multi().set(k(`blocked:${ip}`), '1', 'EX', 3600).del(k(`strikes:${ip}`)).exec(); },
+    async strike(ip) { const [n] = await r.hit(k(`strikes:${ip}`), 900_000); if (n >= 60) await r.multi().set(k(`blocked:${ip}`), '1', 'EX', 3600).del(k(`strikes:${ip}`)).exec(); },
   };
 }
 

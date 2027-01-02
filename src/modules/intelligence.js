@@ -170,11 +170,12 @@ export function makeIntelligence({ db, redis, live }) {
       const weight = Math.exp(-ageDays / 21); // 21-day half-decay window
       restScore.set(o.restaurant_id, (restScore.get(o.restaurant_id) ?? 0) + weight);
       for (const item of o.items ?? []) {
-        if (!item.dish_id) continue;
-        const prev = dishScore.get(item.dish_id) ?? { score: 0, count: 0, restaurantId: o.restaurant_id };
+        const dishId = item.dishId ?? item.dish_id;
+        if (!dishId) continue;
+        const prev = dishScore.get(dishId) ?? { score: 0, count: 0, restaurantId: o.restaurant_id };
         prev.score += weight * Math.min(3, item.qty || 1);
         prev.count += item.qty || 1;
-        dishScore.set(item.dish_id, prev);
+        dishScore.set(dishId, prev);
       }
     }
 

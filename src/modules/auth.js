@@ -60,6 +60,7 @@ export function makeAuth({ config, db, redis, sessions, live, audit }) {
     if (!right) { await blocker.strike(ip); bad('That code is not right'); }
     if (!(await r.del(k(`otp:${id}`)))) bad('This code was already used. Ask for a new one.');
     const p = await db.one(TABLE[kind], { phone }) ?? await db.add(TABLE[kind], { phone }).catch((e) => { if (taken(e)) return db.one(TABLE[kind], { phone }); throw e; });
+    if (kind === 'customer' && p.blocked) throw new ApiError(403, 'This account is blocked. Call us for help.');
     if (kind === 'customer') { const mark = await phoneMac(phone), g = await db.one('gone', { id: mark }); if (g) await db.tx(async (t) => { await t.set('users', { id: p.id }, { refused: g.refused, ordered: g.ordered }); await t.del('gone', { id: mark }); }); }
     return { token: await sessions.start({ kind, id: p.id, device, at: Date.now() }, DAYS) };
   }
@@ -93,7 +94,7 @@ export function makeAuth({ config, db, redis, sessions, live, audit }) {
   async function twoOn(x, body) {
     await redis.limit(`totp:${x.id}`, 10, 15 * MIN); const secret = await r.get(k(`totp:${x.id}`)); if (!secret) bad('This took too long. Start again.');
     const step = matches(secret, body.code); if (!step) bad('That code is not right. Wait for the next one.');
-    await db.set('staff', { id: x.id }, { totp_secret: secret, totp_used: step }); await r.del(k(`totp:${x.id}`)); await sessions.endAll('staff', x.id, x.hash);
+    await db.set('staff', { id: x.id }, { totp_secret: secret, totp_used: step }); await r.del(k(`totp:${x.id}`)); const dropped = await sessions.endAll('staff', x.id, x.hash); for (const h of dropped) live.cut(`session:${h}`);
   }
   async function twoOff(x, body) {
     await redis.limit(`password:${x.id}`, 8, 15 * MIN); const s = await db.one('staff', { id: x.id });

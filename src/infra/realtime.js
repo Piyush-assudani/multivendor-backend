@@ -13,13 +13,17 @@ export function attachRealtime(httpServer, redis, sessions) {
     allowRequest: (req, cb) => {
       const o = req.headers.origin;
       if (!o) return cb(null, true);
-      try { return cb(null, new URL(o).host === req.headers.host); } catch { return cb(null, false); }
+      try {
+        const u = new URL(o);
+        return cb(null, (u.protocol === 'https:' || u.protocol === 'http:') && u.host === req.headers.host);
+      } catch { return cb(null, false); }
     }, // other websites cannot open the line; malformed origins are rejected safely
   });
   io.use(async (socket, next) => {
     try {
       const s = await sessionOfSocket(sessions, socket);
       if (!s) return next(new Error('login'));
+      if (s.kind === 'staff' && s.mustChange) return next(new Error('password'));
       socket.data.session = s;
       next();
     } catch { next(new Error('busy')); }
@@ -30,7 +34,7 @@ export function attachRealtime(httpServer, redis, sessions) {
     socket.join(`all:${s.kind}`);
     if (s.kind === 'staff') socket.join('office');
   });
-  return { io, close: async () => { await new Promise((r) => { io.close(r); }); pub.disconnect(); sub.disconnect(); } };
+  return { io, close: async () => { await new Promise((r) => { io.close(r); }); await Promise.all([pub.quit().catch(() => {}), sub.quit().catch(() => {})]); } };
 }
 
 export function makeLive(redis) {

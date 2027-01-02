@@ -48,7 +48,7 @@ export default function ({ news, content, chat, upload, config, guard, errors, i
     if (!(await roles.may(x.role, 'money'))) throw new ApiError(403, 'Only the owner can change the number somebody logs in with');
     const phone = typeof body.phone === 'string' && /^[6-9]\d{9}$/.test(body.phone) ? body.phone : bad('Enter a 10-digit mobile number'), old = await db.one(table, { id }) ?? missing(); if (old.phone.startsWith('deleted-')) bad('This account was deleted');
     try { await db.set(table, { id }, { phone }); } catch (e) { if (taken(e)) bad('Another account already uses this number'); throw e; }
-    await sessions.endAll(kind, id); live.to(kind, id, 'me', {}); await note('changed the login number of', one, id, old.name, { from: `...${old.phone.slice(-3)}`, to: `...${phone.slice(-3)}` }); return { phone };
+    await auth.kick(kind, id); await note('changed the login number of', one, id, old.name, { from: `...${old.phone.slice(-3)}`, to: `...${phone.slice(-3)}` }); return { phone };
   });
   on('GET', '/api/admin/restaurants/:id', 'restaurants', async ({ id }) => ({ ...(await restaurants.mine(id)), sections: await admin.menu(id) }));
   on('GET', '/api/admin/restaurants/:id/insights', 'restaurants', ({ id }) => intelligence.partnerInsights(id));

@@ -18,7 +18,7 @@ export async function saveImage(buf, dir, at = '/uploads', { cloudinary, record 
   let name = crypto.randomBytes(12).toString('hex');
   let big, small;
   try {
-    const img = sharp(buf, { limitInputPixels: 50_000_000, failOn: 'error' }).rotate();
+    const img = sharp(buf, { limitInputPixels: 25_000_000, failOn: 'error' }).rotate();
     const { format, width, height } = await img.metadata();
     if (!['jpeg', 'png', 'webp', 'heif', 'avif'].includes(format)) throw new Error('format');
     [big, small] = await Promise.all([width > height * 1.5 ? 1800 : 1200, 360].map((s) => img.clone().resize(s, s, { fit: 'inside', withoutEnlargement: true }).webp({ quality: 82 }).toBuffer()));

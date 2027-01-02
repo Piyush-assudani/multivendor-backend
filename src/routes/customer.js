@@ -33,7 +33,7 @@ export default function ({ live, content, growth, intelligence, app, on, db, red
   on('GET', '/api/me/reviews', 'customer', async ({ x }) => { const l = await db.list('reviews', { user_id: x.id }, { sort: { at: -1 }, limit: 100 }), r = await shops(l); return { reviews: l.map((v) => ({ orderId: v.id, restaurantId: v.restaurant_id, restaurant: r.get(v.restaurant_id).name, image: r.get(v.restaurant_id).image, stars: v.stars, text: v.text, reply: v.reply, at: v.at })) }; });
   on('GET', '/api/me/logins', 'customer', async ({ x }) => ({ logins: await sessions.list('customer', x.id, x.hash) }));
   /** Every other phone and browser has to log in again. */
-  on('POST', '/api/me/logins/end', 'customer', async ({ x }) => { await sessions.endAll('customer', x.id, x.hash); live.to('customer', x.id, 'check', {}); return { logins: await sessions.list('customer', x.id, x.hash) }; });
+  on('POST', '/api/me/logins/end', 'customer', async ({ x }) => { const dropped = await sessions.endAll('customer', x.id, x.hash); for (const h of dropped) live.cut(`session:${h}`); live.to('customer', x.id, 'check', {}); return { logins: await sessions.list('customer', x.id, x.hash) }; });
   /** The law gives everybody the right to see what we keep about them. */
   on('GET', '/api/me/data', 'customer', async ({ x }) => {
     await redis.limit(`data:${x.id}`, 10, 3600_000, 'You just asked for this. Try again in an hour.');
@@ -81,7 +81,14 @@ export default function ({ live, content, growth, intelligence, app, on, db, red
   on('DELETE', '/api/addresses/:id', 'customer', async ({ x, id }) => { if (!(await db.del('addresses', { id, user_id: x.id }))) missing(); });
   on('PUT', '/api/favorites/:id', 'customer', async ({ x, id }) => { if (await db.exists('restaurants', { id })) await db.addNew('favorites', { id: `${x.id}:${id}`, user_id: x.id, restaurant_id: id }); });
   on('DELETE', '/api/favorites/:id', 'customer', async ({ x, id }) => { await db.del('favorites', { id: `${x.id}:${id}` }); });
-  on('POST', '/api/orders', 'customer', async ({ x, body }) => { await redis.limit(`order:${x.id}`, 30, 600_000); return orders.place(x.id, body); });
+  on('POST', '/api/orders', 'customer', async ({ x, body }) => {
+    await redis.limit(`order:${x.id}`, 30, 600_000);
+    if (body.payment === 'cash') {
+      const cod = await intelligence.codEligibility(x.id, Number(body.expectedTotal) || 0);
+      if (!cod.codAllowed) throw new ApiError(409, cod.codReason);
+    }
+    return orders.place(x.id, body);
+  });
   on('GET', '/api/orders', 'customer', async ({ x, q }) => { const rows = await db.list('orders', { user_id: x.id, id: { $lt: check.num(q.before, Number.MAX_SAFE_INTEGER) } }, { sort: { id: -1 }, limit: 20, project: { _id: 1 } }); return { orders: await Promise.all(rows.map((r) => orders.read(r.id, 'customer'))), more: rows.length === 20 }; });
   on('GET', '/api/orders/:id', 'customer', async ({ x, id }) => { await own('user_id', x, id); return orders.read(id, 'customer'); });
   on('POST', '/api/orders/:id/cancel', 'customer', async ({ x, id, body }) => { await orders.cancel(id, { customer: x.id }, check.text(body.reason, 'Reason', { max: 200 })); return orders.read(id, 'customer'); });

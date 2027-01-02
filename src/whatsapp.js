@@ -10,7 +10,7 @@ const guarded = makeBreaker(), wait = (ms) => new Promise((r) => { setTimeout(r,
 export async function sendLoginCode({ api, version, token, phoneId, template, lang }, phone, code) {
   const once = async () => {
     const r = await fetch(`${api}/${version}/${phoneId}/messages`, {
-      method: 'POST', signal: AbortSignal.timeout(8_000), headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(8_000), headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
       body: JSON.stringify({
         messaging_product: 'whatsapp', recipient_type: 'individual', to: `91${phone}`, type: 'template',
         // Meta wants the code twice: in the text and behind the "Copy code" button

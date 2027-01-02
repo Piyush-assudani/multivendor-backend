@@ -5,7 +5,7 @@
 const KINDS = ['customer', 'partner', 'rider', 'staff'], name = (kind) => `jp_${kind}`;
 const all = (header = '') => Object.fromEntries(header.split(';').map((p) => { const s = p.trim(), i = s.indexOf('='); return i > 0 ? [s.slice(0, i), s.slice(i + 1)] : null; }).filter(Boolean));
 const byPath = (url) => (url.startsWith('/api/admin') ? ['staff'] : url.startsWith('/api/partner') ? ['partner'] : url.startsWith('/api/rider') ? ['rider'] : url.startsWith('/api/papers') ? ['partner', 'rider', 'staff'] : ['customer']);
-const isHttps = (req) => req.protocol === 'https' || String(req.headers['x-forwarded-proto'] ?? '').split(',')[0].trim() === 'https';
+const isHttps = (req) => req.protocol === 'https';
 const line = (req, kind, value, seconds) => `${name(kind)}=${value}; Path=/; Max-Age=${seconds}; HttpOnly; SameSite=Strict${isHttps(req) ? '; Secure' : ''}`;
 
 /** The session of a request, whether the token came itself or in a cookie. */

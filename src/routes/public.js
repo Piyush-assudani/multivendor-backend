@@ -15,7 +15,12 @@ export default function ({ content, chat, papers, guard, errors, intelligence, a
   app.get('/api/papers/:file', async (req, reply) => {
     const x = req.session, file = req.params.file, name = `/papers/${file.replace(/-s\.webp$/, '.webp')}`; if (!/^[\w-]+\.webp$/.test(file)) missing();
     const mine = x && { partner: 'restaurants', rider: 'riders' }[x.kind];
-    if (x?.kind === 'staff' ? !(await roles.may(x.role, 'riders')) : !mine || !((await db.one(mine, { id: x.id }))?.paper === name || await redis.client.get(redis.k(`paper:${name}`)) === `${x.kind}:${x.id}`)) missing();
+    if (x?.kind === 'staff') {
+      if (x.mustChange) throw new ApiError(403, 'Choose your own password first');
+      const [isRider, isShop] = await Promise.all([db.exists('riders', { paper: name }), db.exists('restaurants', { paper: name })]);
+      const ok = (isRider && await roles.may(x.role, 'riders')) || (isShop && await roles.may(x.role, 'restaurants')) || (!isRider && !isShop && (await roles.may(x.role, 'riders') || await roles.may(x.role, 'restaurants')));
+      if (!ok) missing();
+    } else if (!mine || !((await db.one(mine, { id: x.id }))?.paper === name || await redis.client.get(redis.k(`paper:${name}`)) === `${x.kind}:${x.id}`)) missing();
     return reply.type('image/webp').send(await fs.promises.readFile(path.join(papers, file)).catch(() => missing()));
   });
 

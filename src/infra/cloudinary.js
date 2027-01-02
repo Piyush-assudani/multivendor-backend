@@ -17,8 +17,10 @@ export function parseCloudinaryConfig(e = process.env) {
       }
     } catch { /* ignore malformed url */ }
   }
-  if (!(cloudName && apiKey && apiSecret)) return null;
-  return { cloudName, apiKey, apiSecret, folder: (e.CLOUDINARY_FOLDER || 'multivendor').replace(/^\/+|\/+$/g, '') };
+  if (!(cloudName && apiKey && apiSecret) || !/^[a-zA-Z0-9_-]{1,64}$/.test(cloudName)) return null;
+  const folder = (e.CLOUDINARY_FOLDER || 'multivendor').replace(/^\/+|\/+$/g, '');
+  if (!/^[a-zA-Z0-9_/-]{1,80}$/.test(folder) || folder.includes('..')) return null;
+  return { cloudName, apiKey, apiSecret, folder };
 }
 
 function sign(params, apiSecret) {
@@ -48,7 +50,7 @@ export function makeCloudinary(cfg) {
 
     try {
       const data = await breaker(async () => {
-        const res = await fetch(endpoint, { method: 'POST', body: form, signal: AbortSignal.timeout(15_000) });
+        const res = await fetch(endpoint, { method: 'POST', redirect: 'error', body: form, signal: AbortSignal.timeout(15_000) });
         if (!res.ok) {
           const txt = await res.text().catch(() => '');
           throw Object.assign(new Error(`Cloudinary upload failed (${res.status}): ${txt.slice(0, 200)}`), { status: res.status });
@@ -74,7 +76,7 @@ export function makeCloudinary(cfg) {
     form.append('api_key', apiKey);
     form.append('timestamp', String(timestamp));
     form.append('signature', sign(params, apiSecret));
-    const res = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/destroy`, { method: 'POST', body: form, signal: AbortSignal.timeout(10_000) });
+    const res = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/destroy`, { method: 'POST', redirect: 'error', body: form, signal: AbortSignal.timeout(10_000) });
     return res.ok;
   }
 

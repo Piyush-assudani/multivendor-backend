@@ -12,7 +12,7 @@ export default function ({ growth, auth, removePaper, app, on, db, redis, sessio
   };
   on('GET', '/api/rider/me', 'rider', async ({ x }) => { await sessions.keep(x.hash, 60 * 86400); return rider(x.id); });
   on('PUT', '/api/rider/me', 'rider', async ({ x, body }) => {
-    const d = await db.one('riders', { id: x.id }), pay = upi(body.upi);
+    const d = await db.one('riders', { id: x.id }) ?? missing(), pay = upi(body.upi);
     if (['live', 'paused'].includes(d.status)) await db.set('riders', { id: x.id }, { upi: pay, ...(d.upi !== '' && d.upi !== pay ? { upi_changed_at: Date.now() } : {}) });
     else {
       const vehicle = check.one(body.vehicle, ['Bike', 'Scooter', 'Electric', 'Cycle'], 'Choose your vehicle'), motor = !['Cycle', 'Electric'].includes(vehicle), name = check.text(body.name, 'your name', { min: 2, max: 60 });
@@ -23,9 +23,9 @@ export default function ({ growth, auth, removePaper, app, on, db, redis, sessio
   });
   on('DELETE', '/api/rider/me', 'rider', async ({ x }) => {
     const paper = await db.tx(async (t) => {
-      const d = await t.lock('riders', { id: x.id });
+      const d = await t.lock('riders', { id: x.id }) ?? missing();
       if (await t.exists('orders', busy(x.id))) throw new ApiError(409, 'Finish your order first');
-      if ((await money.statement('rider', x.id)).due.amount) throw new ApiError(409, 'Settle your money with the office first');
+      if (await t.exists('orders', { rider_id: x.id, status: 'delivered', rider_payout: null }) || await t.exists('orders', { rider_id: x.id, upi_state: 'open' }) || await t.exists('adjustments', { rider_id: x.id, payout_id: null })) throw new ApiError(409, 'Settle your money with the office first');
       await t.set('riders', { id: x.id }, { phone: `deleted-${x.id}`, name: 'Former rider', plate: '', licence: '', upi: '', paper: '', lat: null, lng: null, online: false, status: 'paused', reason: 'Account deleted' });
       await t.del('notices', { kind: 'rider', person_id: x.id }); await t.del('chat', { $or: [{ room: `help:rider:${x.id}` }, { kind: 'rider', person_id: x.id }] });
       return d.paper;

@@ -23,7 +23,7 @@ async function lead() {
   if (config.otpMode === 'whatsapp' && await s.sessions.onlyReal(s.db)) console.log('Real login codes are on. Everybody has to log in once more.');
   await s.close();
   let stopping = false, crashes = 0;
-  const start = () => { cluster.fork(); };
+  const start = () => { if (!stopping) cluster.fork(); };
   cluster.on('exit', (w, code) => {
     if (stopping) { if (!Object.keys(cluster.workers).length) process.exit(0); return; }
     crashes++; setTimeout(() => { crashes = Math.max(0, crashes - 1); }, 60_000).unref();

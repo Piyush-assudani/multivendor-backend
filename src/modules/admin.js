@@ -99,7 +99,7 @@ export function makeAdmin({ db, redis, live, auth, settings, restaurants, orders
     const size = check.num(q.size, 50, { min: 1, max: 100 }), at = check.num(q.page, 1, { min: 1, max: 10000 }), all = await db.list('users', f, { project: { phone: 1, name: 1, blocked: 1, created_at: 1 } }), s = new Map((await db.agg('orders', sums)).map((x) => [x._id, x]));
     return { customers: all.map((u) => out(u, s.get(u.id))).sort((a, b) => b.spent - a.spent || a.id - b.id).slice((at - 1) * size, at * size), total: all.length, page: at, size };
   }
-  async function block(id, on) { if (!(await db.set('users', { id }, { blocked: on }))) missing(); }
+  async function block(id, on) { if (!(await db.set('users', { id }, { blocked: on }))) missing(); if (on) await auth.kick('customer', id); }
   /** One customer: orders, addresses, wallet, reviews. */
   async function customer(id) {
     const u = await db.one('users', { id }) ?? missing(), last = { sort: { id: -1 }, limit: 20 };

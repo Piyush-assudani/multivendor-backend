@@ -47,7 +47,7 @@ function tryCoupon(c, itemTotal, mine) {
 export async function quote(t, s, body, userId, { lock = false, suggest = false } = {}) {
   const asks = readItems(body.items), rid = check.id(body.restaurantId, 'Restaurant');
   const at = body.addressId ? await t.one('addresses', { id: check.id(body.addressId, 'Address'), user_id: userId ?? 0 }) ?? missing('Choose your address again') : body.lat != null ? spot(body) : null;
-  const when = body.when == null ? null : check.int(body.when, 'Delivery time', { max: 1e14 });
+  const when = body.when == null ? null : check.int(body.when, 'Delivery time', { min: 1, max: 1e14 });
   const r = await t.one('restaurants', { id: rid, status: 'live' }) ?? missing('This restaurant is not on the app any more'), metres = at ? between(at.lat, at.lng, r.lat, r.lng) : 0;
   // for later, the kitchen has to be open when it starts to cook and still when the food leaves
   const isOpen = when ? openAt(r, when - (r.prep_minutes + (at ? 15 + metres * 0.0035 : 25)) * 60_000) && openAt(r, when - 600_000) : openAt(r);

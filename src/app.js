@@ -31,7 +31,7 @@ export async function createApp(s) {
     bodyLimit: 200_000, requestTimeout: 25_000, keepAliveTimeout: 65_000, trustProxy: config.trustProxy, routerOptions: { maxParamLength: 200 }, forceCloseConnections: true,
     // apps call /api/v1, so a later version can live beside it and old phones keep working
     rewriteUrl: (req) => (req.url.startsWith('/api/v1/') ? `/api/${req.url.slice(8)}` : req.url),
-    logger: config.production ? { level: 'warn', redact: ['req.headers.authorization'] } : false,
+    logger: config.production ? { level: 'warn', redact: ['req.headers.authorization', 'req.headers.cookie'] } : false,
     genReqId: (req) => { const h = req.headers['x-request-id']; return typeof h === 'string' && /^[\w-]{6,64}$/.test(h) ? h : crypto.randomUUID(); },
   });
 
@@ -61,6 +61,17 @@ export async function createApp(s) {
   let warned = false;
   app.decorateRequest('session', null);
   app.addHook('onRequest', async (req, reply) => {
+    const origin = req.headers.origin;
+    if (origin && config.allowedOrigins.includes(origin)) {
+      reply.header('access-control-allow-origin', origin);
+      reply.header('vary', 'Origin');
+      reply.header('access-control-allow-credentials', 'true');
+      reply.header('access-control-allow-headers', 'Authorization, Content-Type, X-Web, X-As, X-App, X-Request-Id, X-Device-Id, X-Network-Type, X-App-Version, X-App-Language, X-Present-Lat, X-Present-Lng, X-Present-Accuracy, X-Vpn-Active, X-Device-Rooted, X-Mock-Location, X-Battery-Level');
+      reply.header('access-control-allow-methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+      if (req.method === 'OPTIONS') return reply.code(204).send();
+    } else if (req.method === 'OPTIONS' && origin) {
+      return reply.code(403).send({ error: 'Origin not allowed' });
+    }
     if (!req.url.startsWith('/api/')) return;
     reply.header('cache-control', 'no-store');
     if (req.url === '/api/health') return;
@@ -97,7 +108,14 @@ export async function createApp(s) {
   app.setNotFoundHandler((req, reply) => reply.code(404).send({ error: 'Not found' }));
 
   const rt = attachRealtime(app.server, redis, sessions);
-  const sweeper = config.sweep === false ? null : setInterval(() => Promise.all([orders.sweep(), restaurants.bringBack(), news.sweep(), intelligence.checkDelays()]).catch((e) => { console.error('Sweep:', e.message); if (!down(e)) errors.add('sweep', e.message, e.stack, config.version); }), 15_000);
+  let sweeping = false;
+  const sweeper = config.sweep === false ? null : setInterval(() => {
+    if (sweeping) return;
+    sweeping = true;
+    Promise.all([orders.sweep(), restaurants.bringBack(), news.sweep(), intelligence.checkDelays()])
+      .catch((e) => { console.error('Sweep:', e.message); if (!down(e)) errors.add('sweep', e.message, e.stack, config.version); })
+      .finally(() => { sweeping = false; });
+  }, 15_000);
   app.addHook('preClose', async () => { clearInterval(sweeper); await rt.close(); });
   return { app };
 }

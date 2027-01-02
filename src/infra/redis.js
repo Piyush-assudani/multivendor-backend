@@ -51,8 +51,13 @@ export function makeSessions(redis) {
       return v ? { ...JSON.parse(v), hash: sha(token) } : null;
     },
     async change(hash, set) { const key = k(`session:${hash}`), v = await r.get(key); if (v) await r.set(key, JSON.stringify({ ...JSON.parse(v), ...set }), 'KEEPTTL'); },
-    /** A phone that is used stays logged in. */
-    keep: (hash, seconds) => r.expire(k(`session:${hash}`), seconds),
+    /** A phone that is used stays logged in, and keeps the user's revocation index alive too. */
+    async keep(hash, seconds) {
+      const key = k(`session:${hash}`), v = await r.get(key);
+      if (!v) return;
+      const s = JSON.parse(v), owner = k(`sessions:${s.kind}:${s.id}`);
+      await r.multi().expire(key, seconds).expire(owner, seconds, 'GT').expire(owner, seconds, 'NX').exec();
+    },
     end: (hash) => r.del(k(`session:${hash}`)),
     /** Where this person is logged in: the phone, since when, and whether it is this one. Never the token or its hash. */
     async list(kind, id, own) {
@@ -68,6 +73,7 @@ export function makeSessions(redis) {
     async endAll(kind, id, except) {
       const owner = k(`sessions:${kind}:${id}`), all = (await r.smembers(owner)).filter((h) => h !== except);
       if (all.length) await r.multi().del(...all.map((h) => k(`session:${h}`))).srem(owner, ...all).exec();
+      return all;
     },
   };
 }
